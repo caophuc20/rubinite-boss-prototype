@@ -1,0 +1,9 @@
+{
+  "verdict": "APPROVED",
+  "findings": [
+    "(non-blocking) Fade-out runs unpaused: TravelMenuUI.Confirm calls Close() (SetPaused(false)) before TravelService.Travel, so in the arena the boss can hit the input-locked player during the 0.35 s fade. Keep TimeController paused through the fade-out, e.g. call TimeController.Instance?.SetPaused(true) at the start of TravelFader.Travel (ResetTime() before LoadScene already clears it).",
+    "(non-blocking) Board reset doesn't reset the dummy: DamageTestReadout.ResetStats() (E on the board or the 6 s auto-reset) leaves TrainingDummy.Accumulated untouched, so the dummy can break while the board shows a small total. Add TrainingDummy.ResetDamage() and call it from ResetStats, or add a 'Break: x/100' line to the board.",
+    "(non-blocking, cosmetic) NPC name labels are unreadable: VillageBuilder.NPC uses MakeWorldLabel font size 22 at scale 0.01 (about 0.22 units). Raise it to about 30-34, or remove the labels since the prompt and dialogue box already show the name."
+  ],
+  "reviewDoc": "e:/Demo/.agents/tasks/village-review-doc.md"
+}

@@ -1,0 +1,8 @@
+{
+  "verdict": "APPROVED",
+  "findings": [
+    "Non-blocking (confirmed, documented): PPU 38.57 gives exact 2x2 texels only at 540/1080/2160 px output heights; texels are uneven at other sizes and rows drop below ~540 px. Ask the user whether to switch to an integer PPU with a URP Pixel Perfect Camera.",
+    "Non-blocking (confirmed, accepted in pass 1): weak-point offsets are fitted to the Idle pose, so during Attack1/Attack2/Run the art moves under the fixed points. Add per-clip anchor curves if this reads badly in real play."
+  ],
+  "reviewDoc": "e:\\Demo/.agents/tasks/sprite-review.md"
+}

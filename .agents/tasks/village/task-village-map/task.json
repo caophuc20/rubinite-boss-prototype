@@ -1,0 +1,7 @@
+{
+  "task_id": "task-village-map",
+  "task_description": "Add an explorable Village scene (Village of Ashvale) to the Unity boss-fight prototype at e:/Demo: blacksmith, shop, village head house, dojo with the user's training dummy art (damage test, weak points via Focus), generic E-to-interact NPC dialogue with placeholder shop/forge menus, portals plus an M map-travel menu between Village and BossArena with fade and title banner, and shared-code changes (target interfaces, camera without boss, GameManager/HUD village mode, input gate) that keep the boss arena working. Full plan: e:/Demo/.agents/tasks/village-plan.md",
+  "status": "completed",
+  "feature_order": ["FEAT-001", "FEAT-002", "FEAT-003"],
+  "blocked_reason": null
+}

@@ -1,0 +1,9 @@
+{
+  "verdict": "APPROVED",
+  "findings": [
+    "Boss readability in the dark arena (likely, non-blocking): the lit boss robe nearly merges with the floor in light_arena_boss.png; consider raising Light_ArenaFill or Light_BossFlame slightly, or adding a small non-shadow key light on the boss, if play-testing confirms it.",
+    "Boss flame light survives death (confirmed, non-blocking): Light_BossFlame stays enabled after DeathFade (log flameLight=True); fade or disable it with the sprite fade.",
+    "No dedicated Y-sort shot against the Blacksmith (possible, non-blocking): flagged as unverified by the coder; low risk because only flat ground sprites changed sorting layer and the CustomAxis sort is untouched."
+  ],
+  "reviewDoc": "e:/Demo/.agents/tasks/lighting-review.md"
+}
