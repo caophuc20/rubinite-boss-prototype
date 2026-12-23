@@ -5,12 +5,14 @@ using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
+using UnityEngine.Tilemaps;
 using static SceneBuilderCommon;
 
 /// <summary>
 /// Tools > Build Village: (re)builds Assets/Scenes/Village.unity, the "Village of Ashvale" hub: plaza, paths,
-/// Village Head house, Blacksmith, Shop, fenced Dojo with the training dummy and damage readout, six villager homes,
-/// pond, trees, rocks, eight NPCs and the waystone to the Scarlet Arena. Buildings and props use the sprites sliced by
+/// Village Head house, Blacksmith, Shop, fenced Dojo with the training dummy and damage readout, eleven villager homes
+/// (five Riverside houses on the north lanes), small huts, pond with a pier and boats, stream and bridge, trees, rocks,
+/// ten NPCs and the waystone to the Scarlet Arena. Riverside (sheet-2) sprites come from VillageArt2Setup ("R_" names). Buildings and props use the sprites sliced by
 /// VillageArtSetup (Southeast Asian village sheet, PPU 60); each building's collider and shadow caster follow the
 /// measured stilt/base span of its art (sheet x pixels), with the pivot at the ground contact so Y-sorting works.
 /// Registers the scene at Build Settings index 0.
@@ -21,15 +23,16 @@ public static class VillageBuilder
 
     static readonly Rect Bounds = new Rect(-30f, -20f, 60f, 40f);
     static readonly Rect DojoYard = new Rect(-23f, -17f, 14f, 9f);
-    static readonly Vector2 PondPos = new Vector2(15f, -12f);
-    static readonly Vector2 PondSize = new Vector2(9f, 5f);
+    static readonly Vector2 PondPos = new Vector2(14f, -12f);   // 12 x 6 cell rectangle x 8..20, y -15..-9
+    static readonly Vector2 PondSize = new Vector2(12f, 6f);
     static readonly Vector2 PortalPos = new Vector2(0f, -17.5f);
     static readonly Vector2 FromArenaPos = new Vector2(0f, -15.5f);
     static readonly Vector2 DefaultSpawnPos = new Vector2(0f, -3f);
     static readonly Vector2 DummyPos = new Vector2(-16f, -13.5f);
     static readonly Vector2 BoardPos = new Vector2(-12.2f, -13.5f);
-    static readonly Vector2 FieldPos = new Vector2(22f, 13f);
-    static readonly Vector2 FieldSize = new Vector2(6f, 4f);
+    static readonly Vector2 FieldPos = new Vector2(21f, 12.5f);  // soil cells x 18..24, y 11..14
+    static readonly Vector2 FieldSize = new Vector2(6f, 3f);
+    const int StreamI = 25;                                       // stream cells i 25 (Shore_W) / 26 (Water) / 27 (Shore_E)
     static readonly Vector2 DojoGatePos = new Vector2(-12.1f, -8f);
     static readonly Vector2 TomoHome = new Vector2(-6f, -4.5f);
     const float FenceScale = 0.6f;
@@ -53,17 +56,35 @@ public static class VillageBuilder
     static readonly BuildingArt ArtHouseG = new BuildingArt("House_G", 614, 800, 752, 500);
     static readonly BuildingArt ArtHutPot = new BuildingArt("Hut_Pot", 824, 1059, 967, 500);
     static readonly BuildingArt ArtPavilion = new BuildingArt("Pavilion", 1099, 1509, 1300, 500);
+    // Sheet-2 (Riverside) buildings: px measured on gridded crops of the source sheet (post columns of the bottom rows).
+    static readonly BuildingArt ArtTwoStorey = new BuildingArt("R_House_TwoStorey", 770, 1085, 926, 155);
+    static readonly BuildingArt ArtLarge1 = new BuildingArt("R_House_Large1", 432, 696, 580, 150);
+    static readonly BuildingArt ArtMedium3 = new BuildingArt("R_House_Medium3", 726, 889, 796, 375);
+    static readonly BuildingArt ArtLarge2 = new BuildingArt("R_House_Large2", 424, 698, 565, 375);
+    static readonly BuildingArt ArtHouseSmall = new BuildingArt("R_House_Small", 1335, 1505, 1419, 138);
+    static readonly BuildingArt ArtGazebo = new BuildingArt("R_Gazebo", 1255, 1318, 1286, 222, 1.0f);
+    static readonly BuildingArt ArtLongRoof = new BuildingArt("R_Hut_LongRoof", 1376, 1513, 1445, 230);
+    static readonly BuildingArt ArtHutCloth = new BuildingArt("R_Hut_Cloth", 911, 1014, 962, 340);
+    static readonly BuildingArt ArtHutTall = new BuildingArt("R_Hut_Tall", 1170, 1258, 1214, 360);
+    static readonly BuildingArt ArtWatchtower = new BuildingArt("R_Watchtower", 1466, 1523, 1494, 400, 0.5f);
+
+    /// <summary>Dark door/window openings (sheet px, top-down, inclusive x0, y0, x1, y1). The house art is 247..254 alpha
+    /// everywhere, so a player behind a house shows faintly through these dark areas; each gets an opaque backing.</summary>
+    static readonly Dictionary<string, int[][]> Openings = new Dictionary<string, int[][]>
+    {
+        { "House_A", new[] { new[] { 226, 164, 268, 219 } } },
+        { "R_House_Large1", new[] { new[] { 502, 98, 532, 142 }, new[] { 610, 98, 648, 142 } } },
+        { "R_House_TwoStorey", new[] { new[] { 832, 97, 880, 142 }, new[] { 898, 106, 955, 150 }, new[] { 988, 98, 1016, 142 } } },
+        { "R_House_Large2", new[] { new[] { 467, 328, 503, 364 }, new[] { 522, 328, 596, 358 }, new[] { 620, 325, 660, 364 } } },
+        { "R_House_Medium3", new[] { new[] { 737, 325, 771, 351 }, new[] { 780, 314, 812, 358 }, new[] { 833, 326, 860, 360 } } },
+        { "R_House_Small", new[] { new[] { 1362, 88, 1393, 109 }, new[] { 1401, 90, 1436, 139 }, new[] { 1461, 88, 1488, 111 } } },
+    };
 
     static Dictionary<string, Sprite> artSprites;
     // Stair/door landings (world), filled by the building builders and used for the NPCs.
-    static Vector2 landingHead, landingSmith, landingShop, landingRen, landingLan, landingBao;
+    static Vector2 landingHead, landingSmith, landingShop, landingRen, landingLan, landingBao, landingSen;
     static int homeCount;
 
-    static readonly Color Grass = new Color(0.22f, 0.42f, 0.22f);
-    static readonly Color GrassLight = new Color(0.25f, 0.46f, 0.25f);
-    static readonly Color Hedge = new Color(0.12f, 0.28f, 0.14f);
-    static readonly Color Dirt = new Color(0.55f, 0.45f, 0.3f);
-    static readonly Color Stone = new Color(0.62f, 0.6f, 0.56f);
     static readonly Color Wood = new Color(0.45f, 0.3f, 0.18f);
     static readonly Color ShadowColor = new Color(0f, 0f, 0f, 0.35f);
     static readonly Color SignColor = new Color(1f, 0.92f, 0.7f);
@@ -80,6 +101,7 @@ public static class VillageBuilder
 
         Init();
         artSprites = VillageArtSetup.EnsureAll();
+        foreach (var kv in VillageArt2Setup.EnsureAll()) artSprites[kv.Key] = kv.Value; // sheet-2 names all start with "R_"
         var art = DummySpriteSetup.EnsureAll();
         blockedRects.Clear();
         blockedCircles.Clear();
@@ -96,12 +118,15 @@ public static class VillageBuilder
         BuildPaths(world);
         BuildPlaza(world);
         BuildPond(world);
+        BuildStream(world);
+        BuildGroundTiles(world);
         var buildings = new GameObject("Buildings").transform;
         BuildVillageHead(buildings);
         BuildBlacksmith(buildings, world);
         BuildShop(buildings, world);
         BuildDojo(buildings, world);
         BuildHomes(buildings);
+        BuildSmallBuildings(buildings);
         BuildField(world);
         BuildDecor(world);
 
@@ -133,6 +158,8 @@ public static class VillageBuilder
         setup.entry.banner = hud.banner;
 
         var lighting = FinishLighting(setup, 0.65f, new Color(1f, 0.84f, 0.72f));
+        foreach (var tex in sheetPixels.Values) if (tex != null) Object.DestroyImmediate(tex);
+        sheetPixels.Clear();
 
         EditorSceneManager.MarkSceneDirty(scene);
         Directory.CreateDirectory("Assets/Scenes");
@@ -147,53 +174,146 @@ public static class VillageBuilder
 
     // ---------------- ground ----------------
 
+    // Ground material grid for the tilemap: cell (i, j) covers x [i, i+1), y [j, j+1). Painted in the order
+    // Grass, Soil, Sand (BuildGround), Dirt (BuildPaths), Cobble (BuildPlaza), Pond (BuildPond), Stream (BuildStream);
+    // later paints win. BuildGroundTiles resolves the tiles. The area covers the camera clamp (-31, -21, 62, 43).
+    enum GroundKind : byte { Grass, Soil, Sand, Dirt, Cobble, Pond, Stream }
+    const int GroundI0 = -31, GroundJ0 = -21, GroundW = 62, GroundH = 43;
+    static readonly GroundKind[,] groundCells = new GroundKind[GroundW, GroundH];
+
+    static bool InGround(int i, int j) => i >= GroundI0 && j >= GroundJ0 && i < GroundI0 + GroundW && j < GroundJ0 + GroundH;
+
+    /// <summary>Paints cells i0..i1, j0..j1 (inclusive, clipped to the ground area).</summary>
+    static void PaintCells(int i0, int i1, int j0, int j1, GroundKind k)
+    {
+        for (int i = i0; i <= i1; i++)
+            for (int j = j0; j <= j1; j++)
+                if (InGround(i, j)) groundCells[i - GroundI0, j - GroundJ0] = k;
+    }
+
+    /// <summary>Paints the cells of a cell-aligned world rect.</summary>
+    static void PaintRect(Rect r, GroundKind k)
+        => PaintCells(Mathf.RoundToInt(r.xMin), Mathf.RoundToInt(r.xMax) - 1, Mathf.RoundToInt(r.yMin), Mathf.RoundToInt(r.yMax) - 1, k);
+
     static void BuildGround(Transform world)
     {
         var root = new GameObject("Ground").transform;
         root.SetParent(world, false);
-        GroundShape("Grass", root, sqr, Grass, Bounds.size, -100, Bounds.center);
+        PaintCells(GroundI0, GroundI0 + GroundW - 1, GroundJ0, GroundJ0 + GroundH - 1, GroundKind.Grass);
+        PaintRect(new Rect(FieldPos - FieldSize * 0.5f, FieldSize), GroundKind.Soil);
+        PaintRect(DojoYard, GroundKind.Sand);
 
-        // Sparse lighter patches so motion reads on the large field.
-        var checker = new GameObject("Checker").transform;
-        checker.SetParent(root, false);
-        for (int x = 0; x < 15; x++)
-        for (int y = 0; y < 10; y++)
-        {
-            if ((x + y) % 2 != 0) continue;
-            GroundShape("Patch", checker, sqr, GrassLight, Vector2.one * 2f, -98,
-                new Vector2(Bounds.xMin + 2f + x * 4f, Bounds.yMin + 2f + y * 4f));
-        }
-
+        // The border keeps the old hedge colliders, now invisible (the visible border is dressing).
         var hedges = new GameObject("Hedges").transform;
         hedges.SetParent(root, false);
-        Wall(hedges, "Hedge_Top", new Vector2(0f, Bounds.yMax + 0.5f), new Vector2(Bounds.width + 2f, 1f), Hedge);
-        Wall(hedges, "Hedge_Bottom", new Vector2(0f, Bounds.yMin - 0.5f), new Vector2(Bounds.width + 2f, 1f), Hedge);
-        Wall(hedges, "Hedge_Left", new Vector2(Bounds.xMin - 0.5f, 0f), new Vector2(1f, Bounds.height + 2f), Hedge);
-        Wall(hedges, "Hedge_Right", new Vector2(Bounds.xMax + 0.5f, 0f), new Vector2(1f, Bounds.height + 2f), Hedge);
+        BorderCollider(hedges, "Hedge_Top", new Vector2(0f, Bounds.yMax + 0.5f), new Vector2(Bounds.width + 2f, 1f));
+        BorderCollider(hedges, "Hedge_Bottom", new Vector2(0f, Bounds.yMin - 0.5f), new Vector2(Bounds.width + 2f, 1f));
+        BorderCollider(hedges, "Hedge_Left", new Vector2(Bounds.xMin - 0.5f, 0f), new Vector2(1f, Bounds.height + 2f));
+        BorderCollider(hedges, "Hedge_Right", new Vector2(Bounds.xMax + 0.5f, 0f), new Vector2(1f, Bounds.height + 2f));
     }
 
-    static void PathRect(Transform parent, string name, float xMin, float xMax, float yMin, float yMax)
+    /// <summary>Invisible solid box (no renderer) centred at pos.</summary>
+    static void BorderCollider(Transform parent, string name, Vector2 pos, Vector2 size)
     {
-        var r = Rect.MinMaxRect(xMin, yMin, xMax, yMax);
-        GroundShape(name, parent, sqr, Dirt, r.size, -95, r.center);
-        blockedRects.Add(Inflate(r, 1f));
+        var go = new GameObject(name);
+        go.transform.SetParent(parent, false);
+        go.transform.localPosition = pos;
+        go.AddComponent<BoxCollider2D>().size = size;
+    }
+
+    /// <summary>Dirt path over cells i0..i1, j0..j1 (inclusive); its world rect inflated by 1 keeps trees/rocks off.</summary>
+    static void PathCells(int i0, int i1, int j0, int j1)
+    {
+        PaintCells(i0, i1, j0, j1, GroundKind.Dirt);
+        blockedRects.Add(Inflate(Rect.MinMaxRect(i0, j0, i1 + 1, j1 + 1), 1f));
     }
 
     static void BuildPaths(Transform world)
     {
         var root = new GameObject("Paths").transform;
         root.SetParent(world, false);
-        PathRect(root, "Path_EastWest", -29f, 29f, -1.2f, 1.2f);
-        PathRect(root, "Path_NorthSouth", -1.2f, 1.2f, -19f, 9.9f); // reaches the Village Head's stairs
-        PathRect(root, "Path_Blacksmith", -17.5f, -15.9f, 1.2f, 4f);
-        PathRect(root, "Path_Shop", 16.1f, 17.7f, 1.2f, 4f);
-        PathRect(root, "Path_Dojo", -13f, -11.4f, -8f, -1.2f); // to the dojo gate in the north fence
-        PathRect(root, "Path_Pond", 1.2f, 11f, -9.8f, -8.6f);
-        PathRect(root, "Path_NorthWest", -24f, -1.2f, 7.6f, 8.8f); // in front of the north-west homes
-        PathRect(root, "Path_NorthEast", 1.2f, 17f, 7.6f, 8.8f);   // in front of the north-east homes
-        // Both posts stand inside the path inflates above (already blocked).
+        PathCells(-30, 29, -1, 0);    // Path_EastWest, y -1..1
+        PathCells(-1, 0, -19, 9);     // Path_NorthSouth, reaches the Village Head's stairs
+        PathCells(-17, -17, 1, 3);    // Path_Blacksmith
+        PathCells(16, 16, 1, 3);      // Path_Shop
+        PathCells(-13, -12, -8, -2);  // Path_Dojo, to the dojo gate in the north fence
+        PathCells(1, 14, -9, -9);     // Path_Pond, reaches the pier
+        PathCells(-24, -2, 8, 8);     // Path_NorthWest, in front of the north-west homes
+        PathCells(1, 16, 8, 8);       // Path_NorthEast, in front of the north-east homes
+        PathCells(-6, -6, 9, 13);     // Path_ConnectorW, up to the north lane
+        PathCells(5, 5, 9, 13);       // Path_ConnectorE
+        PathCells(-24, -6, 14, 14);   // Path_NorthLaneW
+        PathCells(5, 16, 14, 14);     // Path_NorthLaneE
+        PathCells(-8, -2, -16, -16);  // Path_SouthWest
+        // Both posts stand beside the paths, inside their inflates (already blocked).
         LampPost(root, "LampPost_PathSouth", new Vector2(2.4f, -10.5f), false);
         LampPost(root, "LampPost_PathWest", new Vector2(-9f, 1.8f), false);
+    }
+
+    /// <summary>Resolves the painted grid into tiles and builds Village/GroundGrid/GroundTiles: one lit Tilemap on the
+    /// Ground sorting layer (receives the footprint shadows), no collider. Grass/Sand/Soil pick a variant (and Grass A/B)
+    /// by a cell hash; Dirt/Cobble pick the mask tile whose bits mark Grass/Soil neighbours (soft band on that side);
+    /// pond ring and stream banks take shore tiles by position; all water uses T_Water_0 (the shores blend into it).</summary>
+    static void BuildGroundTiles(Transform world)
+    {
+        var grid = new GameObject("GroundGrid").AddComponent<Grid>();
+        grid.transform.SetParent(world, false);
+        grid.cellSize = new Vector3(1f, 1f, 0f);
+        var go = new GameObject("GroundTiles");
+        go.transform.SetParent(grid.transform, false);
+        var tilemap = go.AddComponent<Tilemap>();
+        var tr = go.AddComponent<TilemapRenderer>();
+        tr.mode = TilemapRenderer.Mode.Chunk;
+        tr.sortingLayerID = GroundLayerId;
+        tr.sortingOrder = -100;
+        if (mat != null) tr.sharedMaterial = mat;
+
+        var tiles = new TileBase[GroundW * GroundH];
+        int missing = 0;
+        for (int y = 0; y < GroundH; y++)
+            for (int x = 0; x < GroundW; x++)
+            {
+                string name = GroundTileName(GroundI0 + x, GroundJ0 + y);
+                if (!VillageArt2Setup.Tiles.TryGetValue(name, out var tile) || tile == null) { missing++; continue; }
+                tiles[y * GroundW + x] = tile;
+            }
+        if (missing > 0) Debug.LogWarning("[VillageBuilder] " + missing + " ground tiles missing from " + VillageArt2Setup.TileDir);
+        tilemap.SetTilesBlock(new BoundsInt(GroundI0, GroundJ0, 0, GroundW, GroundH, 1), tiles);
+    }
+
+    static GroundKind GroundAt(int i, int j, GroundKind outside)
+        => InGround(i, j) ? groundCells[i - GroundI0, j - GroundJ0] : outside;
+
+    static string GroundTileName(int i, int j)
+    {
+        var k = GroundAt(i, j, GroundKind.Grass);
+        int h = ((i * 73856093) ^ (j * 19349663)) & int.MaxValue;
+        int v = h / 10 % 4;
+        switch (k)
+        {
+            case GroundKind.Soil: return "T_Soil_" + v;
+            case GroundKind.Sand: return "T_Sand_" + v;
+            case GroundKind.Dirt:
+            case GroundKind.Cobble:
+            {
+                bool Soft(int di, int dj) { var n = GroundAt(i + di, j + dj, k); return n == GroundKind.Grass || n == GroundKind.Soil; }
+                int mask = (Soft(0, 1) ? VillageArt2Setup.MaskN : 0) | (Soft(1, 0) ? VillageArt2Setup.MaskE : 0)
+                    | (Soft(0, -1) ? VillageArt2Setup.MaskS : 0) | (Soft(-1, 0) ? VillageArt2Setup.MaskW : 0);
+                return (k == GroundKind.Dirt ? "T_Dirt_m" : "T_Cobble_m") + mask.ToString("00");
+            }
+            case GroundKind.Pond:
+            {
+                var r = new Rect(PondPos - PondSize * 0.5f, PondSize);
+                bool w = i == Mathf.RoundToInt(r.xMin), e = i == Mathf.RoundToInt(r.xMax) - 1;
+                bool s = j == Mathf.RoundToInt(r.yMin), n = j == Mathf.RoundToInt(r.yMax) - 1;
+                return n && e ? "T_Corner_NE" : s && e ? "T_Corner_SE" : s && w ? "T_Corner_SW" : n && w ? "T_Corner_NW"
+                    : n ? "T_Shore_N" : e ? "T_Shore_E" : s ? "T_Shore_S" : w ? "T_Shore_W" : "T_Water_0";
+            }
+            case GroundKind.Stream:
+                return i == StreamI ? "T_Shore_W" : i == StreamI + 2 ? "T_Shore_E" : "T_Water_0";
+            default:
+                return (h % 10 < 7 ? "T_GrassA_" : "T_GrassB_") + v;
+        }
     }
 
     /// <summary>Lamp post (Post_Lantern sprite; no collider, not added to the blocked lists): unlit glow over the
@@ -205,7 +325,7 @@ public static class VillageBuilder
         ArtSprite(t, "Post_Lantern", Vector2.zero);
         // Glow over the hanging lantern cage on the right arm (sheet px 1488..1512, rows 655..688).
         var cage = new Vector2(LocalX("Post_Lantern", 1500f), LocalY("Post_Lantern", 671f));
-        UnlitShape("Lantern", t, sqr, new Color(1f, 0.85f, 0.5f, 0.6f), new Vector2(0.36f, 0.5f), 2, cage);
+        LanternGlow(t, cage);
         var warm = new Color(1f, 0.78f, 0.45f);
         var lightPos = new Vector2(cage.x, 0.35f);
         blockedCircles.Add(new Vector3(pos.x, pos.y, 1.6f)); // keeps trees from overlapping the post
@@ -213,11 +333,27 @@ public static class VillageBuilder
         else PointLight("Light_" + name.Substring("LampPost_".Length), t, lightPos, warm, 0.8f, 4.5f, 0.3f, false, 0.55f, 0.08f, 4f);
     }
 
-    /// <summary>Small unlit lantern hung on the building art at lanternPos and its warm, non-shadow light on the ground at lightPos.</summary>
+    /// <summary>Small lantern (sheet-1 Lantern_Cage, unlit, ~0.45 u tall, centred on lanternPos) with its soft glow hung
+    /// on the building art, and its warm, non-shadow light on the ground at lightPos.</summary>
     static void HouseLantern(Transform building, string lightName, Vector2 lanternPos, Vector2 lightPos, Color c, float intensity, float outer, float inner = 0.3f)
     {
-        UnlitShape("DoorLantern", building, sqr, new Color(1f, 0.82f, 0.45f), new Vector2(0.22f, 0.26f), 2, lanternPos);
+        var cageSprite = Art("Lantern_Cage");
+        float h = cageSprite != null ? cageSprite.bounds.size.y : 1.3f;
+        float s = 0.45f / h;
+        var cage = ArtSprite(building, "Lantern_Cage", lanternPos - new Vector2(0f, 0.225f), s, false, 2);
+        cage.gameObject.name = "DoorLantern";
+        if (unlitMat != null) cage.sharedMaterial = unlitMat;
+        LanternGlow(building, lanternPos);
         PointLight(lightName, building, lightPos, c, intensity, outer, inner, false, 0.55f, 0.08f, 4f);
+    }
+
+    /// <summary>Soft warm glow (SoftShadow sprite, unlit, 0.9 x 0.9 u) centred on a lantern. Order 1: above the building or
+    /// post art (order 0), below the door lantern cage (order 2).</summary>
+    static void LanternGlow(Transform parent, Vector2 centre)
+    {
+        var sprite = softShadow != null ? softShadow : cir;
+        Vector2 b = sprite.bounds.size;
+        UnlitShape("Glow", parent, sprite, new Color(1f, 0.8f, 0.45f, 0.45f), new Vector2(0.9f / b.x, 0.9f / b.y), 1, centre);
     }
 
     static readonly Color LanternLight = new Color(1f, 0.75f, 0.4f);
@@ -226,8 +362,13 @@ public static class VillageBuilder
     {
         var root = new GameObject("Plaza").transform;
         root.SetParent(world, false);
-        GroundShape("PlazaStone", root, cir, Stone, Vector2.one * 12f, -94, Vector2.zero);
-        GroundShape("PlazaInner", root, ring, new Color(0.52f, 0.5f, 0.47f), Vector2.one * 7f, -93, Vector2.zero);
+        // Cobble octagon: cells whose centre c has |cx| <= 6, |cy| <= 6 and |cx| + |cy| <= 8.5.
+        for (int i = -7; i <= 6; i++)
+            for (int j = -7; j <= 6; j++)
+            {
+                float cx = Mathf.Abs(i + 0.5f), cy = Mathf.Abs(j + 0.5f);
+                if (cx <= 6f && cy <= 6f && cx + cy <= 8.5f) PaintCells(i, i, j, j, GroundKind.Cobble);
+            }
         blockedCircles.Add(new Vector3(0f, 0f, 7f));
         LampPost(root, "LampPost_PlazaW", new Vector2(-4.6f, 2.0f), true);
         LampPost(root, "LampPost_PlazaE", new Vector2(4.6f, -2.0f), true);
@@ -250,25 +391,79 @@ public static class VillageBuilder
         var root = new GameObject("Pond").transform;
         root.SetParent(world, false);
         root.localPosition = PondPos;
-        GroundShape("Shore", root, cir, new Color(0.45f, 0.4f, 0.28f), PondSize + new Vector2(0.6f, 0.5f), -93);
-        GroundShape("Water", root, cir, new Color(0.25f, 0.5f, 0.8f), PondSize, -92);
-        GroundShape("Shine", root, cir, new Color(0.55f, 0.75f, 0.95f, 0.5f), new Vector2(2.2f, 0.5f), -91, new Vector2(-1.5f, 1f));
-        var col = new GameObject("Collider").AddComponent<CapsuleCollider2D>();
-        col.transform.SetParent(root, false);
-        col.direction = CapsuleDirection2D.Horizontal;
-        col.size = new Vector2(8.6f, 4.6f);
-        blockedRects.Add(Inflate(new Rect(PondPos - PondSize * 0.5f, PondSize), 1f));
+        var rect = new Rect(PondPos - PondSize * 0.5f, PondSize);
+        PaintRect(rect, GroundKind.Pond);
+        // Water = 3 boxes inset 0.45 u (the shore tiles' sand + foam band stays walkable), leaving the pier notch
+        // x 12.95..14.05, y -12.6..-9.45 open.
+        var col = new GameObject("Collider").transform;
+        col.SetParent(root, false);
+        WaterBox(col, PondPos, 8.45f, 12.95f, -14.55f, -9.45f);  // West
+        WaterBox(col, PondPos, 14.05f, 19.55f, -14.55f, -9.45f); // East
+        WaterBox(col, PondPos, 12.95f, 14.05f, -14.55f, -12.6f); // South, below the pier head
+        blockedRects.Add(Inflate(rect, 1f));
         // Tree canopies are ~3 u tall, so keep trees further back from the south shore where they would cover the water.
-        blockedRects.Add(new Rect(PondPos.x - PondSize.x * 0.5f, PondPos.y - PondSize.y * 0.5f - 3f, PondSize.x, 3f));
+        blockedRects.Add(new Rect(rect.xMin, rect.yMin - 3f, rect.width, 3f));
 
-        // Reed tufts around the edge (Y-sorted, no colliders).
-        float[] angles = { 20f, 55f, 120f, 150f, 200f, 235f, 300f, 335f };
-        for (int i = 0; i < angles.Length; i++)
+        // Reed tufts on the shore ring just outside the water boxes, clear of the pier notch and the pond path
+        // (Y-sorted, no colliders).
+        Vector2[] reeds =
         {
-            float r = angles[i] * Mathf.Deg2Rad;
-            var reed = Prop(root, "Reeds", new Vector2(Mathf.Cos(r) * 4.5f, Mathf.Sin(r) * 2.5f));
+            new Vector2(9.6f, -9.25f), new Vector2(17.8f, -9.25f),   // north shore
+            new Vector2(8.25f, -10.8f), new Vector2(8.25f, -13.4f),  // west
+            new Vector2(19.75f, -11.2f), new Vector2(19.75f, -13.6f), // east
+            new Vector2(10.6f, -14.8f), new Vector2(16.4f, -14.8f),  // south
+        };
+        for (int i = 0; i < reeds.Length; i++)
+        {
+            var reed = Prop(root, "Reeds", reeds[i] - PondPos);
             ArtSprite(reed, i % 2 == 0 ? "Grass_TuftA" : "Grass_TuftB", Vector2.zero, 0.45f, i % 3 == 0);
         }
+
+        // Walkable pier in the notch (Ground layer, no colliders): the walkway's planks (sheet px 656..712, centre 684)
+        // are centred on x 13.5, the head sits below it over the notch end.
+        var pier = new GameObject("Pier").transform;
+        pier.SetParent(root, false);
+        float plank = LocalX("R_Dock_Walk", 684f);
+        ArtGround(pier, "R_Dock_Walk", new Vector2(13.5f - plank, -11.5f) - PondPos, 1f, -55);
+        // Head base 0.2 u above the notch end so it meets the walkway's bottom posts; drawn over the walkway.
+        ArtGround(pier, "R_Dock_Head", new Vector2(13.5f, -12.4f) - PondPos, 1f, -54);
+
+        // Moored boats inside the water boxes (Y-sorted, no colliders), lily decals on the water and two lotus plants.
+        var boats = new GameObject("Boats").transform;
+        boats.SetParent(root, false);
+        ArtSprite(Prop(boats, "Boat_West", new Vector2(11.0f, -11.2f) - PondPos), "R_Boat_Long", Vector2.zero);
+        ArtSprite(Prop(boats, "Boat_East", new Vector2(16.2f, -12.0f) - PondPos), "R_Boat_Covered", Vector2.zero);
+        ArtSprite(Prop(boats, "Boat_SouthWest", new Vector2(11.0f, -13.6f) - PondPos), "R_Boat_Small", Vector2.zero, 1f, true);
+        Vector2[] lilies = { new Vector2(18.6f, -10.3f), new Vector2(18.2f, -13.9f), new Vector2(9.3f, -14.1f), new Vector2(15.4f, -14.0f) };
+        for (int i = 0; i < lilies.Length; i++)
+            ArtGround(root, i % 2 == 0 ? "R_LilyPads" : "R_Lily_Flowers", lilies[i] - PondPos, 0.8f, -60);
+        foreach (var p in new[] { new Vector2(18.9f, -12.4f), new Vector2(9.1f, -12.5f) })
+            ArtSprite(Prop(root, "Lotus", p - PondPos), "R_Lotus_Plant", Vector2.zero, 0.6f, p.x < 14f);
+    }
+
+    /// <summary>BoxCollider2D on parent covering the world rect x0..x1, y0..y1 (parent sits at origin).</summary>
+    static void WaterBox(Transform parent, Vector2 origin, float x0, float x1, float y0, float y1)
+    {
+        var b = parent.gameObject.AddComponent<BoxCollider2D>();
+        b.size = new Vector2(x1 - x0, y1 - y0);
+        b.offset = new Vector2((x0 + x1) * 0.5f, (y0 + y1) * 0.5f) - origin;
+    }
+
+    /// <summary>Stream x 25..28 over the full map height (cells Shore_W / Water / Shore_E), crossed by the E-W path on
+    /// R_Bridge: two water boxes leave the bridge deck y -0.95..0.3 walkable.</summary>
+    static void BuildStream(Transform world)
+    {
+        var root = new GameObject("Stream").transform;
+        root.SetParent(world, false);
+        PaintCells(StreamI, StreamI + 2, GroundJ0, GroundJ0 + GroundH - 1, GroundKind.Stream);
+        var col = new GameObject("Collider").transform;
+        col.SetParent(root, false);
+        WaterBox(col, Vector2.zero, 25.45f, 27.55f, 0.3f, 22f);    // North
+        WaterBox(col, Vector2.zero, 25.45f, 27.55f, -22f, -0.95f); // South
+        blockedRects.Add(Rect.MinMaxRect(24f, -21f, 29f, 21f));
+        var bridge = ArtGround(root, "R_Bridge", new Vector2(26.5f, -1.0f), 1.25f, -55);
+        bridge.gameObject.name = "Bridge";
+        LampPost(root, "LampPost_Bridge", new Vector2(23.8f, 1.8f), false); // light "Light_Bridge"
     }
 
     // ---------------- buildings ----------------
@@ -298,7 +493,38 @@ public static class VillageBuilder
             sign.transform.parent.gameObject.name = "Sign";
         }
         blockedRects.Add(Inflate(new Rect(basePos.x - size.x * 0.5f, basePos.y, size.x, size.y), 1f));
+        if (Openings.TryGetValue(a.sprite, out var openings))
+            foreach (var o in openings) DoorBacking(t, a.sprite, new RectInt(o[0], o[1], o[2] - o[0] + 1, o[3] - o[1] + 1), flip);
         return t;
+    }
+
+    // Decoded source sheets (sheet path -> readable texture) for DoorBacking colours; freed at the end of Build().
+    static readonly Dictionary<string, Texture2D> sheetPixels = new Dictionary<string, Texture2D>();
+
+    /// <summary>Opaque backing quad (order -1 inside the building's SortingGroup) behind a door/window opening given in
+    /// sheet px (top-down; inset 1 px so it stays inside the frame), in the average colour of the rect's opaque pixels.
+    /// The art itself is ~98 % opaque, so this stops a player behind the house showing through the dark opening.</summary>
+    static void DoorBacking(Transform building, string sprite, RectInt px, bool flip)
+    {
+        string path = IsSheet2(sprite) ? VillageArt2Setup.SheetPath : VillageArtSetup.SheetPath;
+        if (!sheetPixels.TryGetValue(path, out var tex) || tex == null)
+        {
+            tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+            tex.LoadImage(File.ReadAllBytes(path));
+            sheetPixels[path] = tex;
+        }
+        float r = 0f, g = 0f, b = 0f; int n = 0;
+        for (int y = px.yMin; y < px.yMax; y++)
+            for (int x = px.xMin; x < px.xMax; x++)
+            {
+                var c = tex.GetPixel(x, tex.height - 1 - y);
+                if (c.a <= 0.8f) continue;
+                r += c.r; g += c.g; b += c.b; n++;
+            }
+        var col = n > 0 ? new Color(r / n, g / n, b / n, 1f) : new Color(0.25f, 0.15f, 0.1f, 1f);
+        float cx = LocalX(sprite, px.xMin + (px.width - 1) * 0.5f, flip), cy = LocalY(sprite, px.yMin + (px.height - 1) * 0.5f);
+        var size = new Vector2(Mathf.Max(1, px.width - 2), Mathf.Max(1, px.height - 2)) / VillageArtSetup.PPU;
+        Shape("DoorBacking", building, sqr, col, size, -1, new Vector2(cx, cy));
     }
 
     /// <summary>Local position of a porch lantern beside the stair top (on the porch post, side +1 right / -1 left of the stairs).</summary>
@@ -351,6 +577,9 @@ public static class VillageBuilder
         BoxCol(Decor(props, "WaterWheel", new Vector2(-20.4f, 3.9f)), new Vector2(1.4f, 0.4f));
         BoxCol(Decor(props, "Crates_Stack", new Vector2(-19.9f, 2.4f)), new Vector2(1.2f, 0.4f));
         CircleCol(Decor(props, "Basket", new Vector2(-18.6f, 2.3f), 0.8f), 0.3f);
+        BoxCol(Decor(props, "R_Rack_Weapon", new Vector2(-13.4f, 5.8f), 0.7f), new Vector2(0.8f, 0.3f));
+        CircleCol(Decor(props, "R_Shield_Woven", new Vector2(-11.3f, 3.6f)), 0.25f);
+        BoxCol(Decor(props, "R_Crate_Big", new Vector2(-20.8f, 5.6f)), new Vector2(1.0f, 0.3f));
     }
 
     static void BuildShop(Transform buildings, Transform world)
@@ -372,6 +601,14 @@ public static class VillageBuilder
         FootprintCaster(stall, new Vector2(0f, 0.2f), new Vector2(2.2f, 0.4f), false);
         CircleCol(Decor(props, "Pot_Large", new Vector2(12.7f, 4.3f), 0.8f), 0.4f);
         CircleCol(Decor(props, "Basket_Fish", new Vector2(21.0f, 2.6f), 0.8f), 0.3f);
+        var baskets = Decor(props, "R_Stall_Baskets", new Vector2(13.2f, 2.0f));
+        BoxCol(baskets, new Vector2(1.8f, 0.3f));
+        FootprintCaster(baskets, new Vector2(0f, 0.15f), new Vector2(1.8f, 0.3f), false);
+        CircleCol(Decor(props, "R_Basket_ProduceA", new Vector2(19.4f, 2.3f)), 0.25f);
+        CircleCol(Decor(props, "R_Basket_ProduceB", new Vector2(19.9f, 1.9f)), 0.25f);
+        CircleCol(Decor(props, "R_Basket_ProduceC", new Vector2(11.4f, 2.2f)), 0.25f);
+        CircleCol(Decor(props, "R_Sack", new Vector2(21.8f, 2.2f)), 0.25f);
+        CircleCol(Decor(props, "R_Sack", new Vector2(22.3f, 2.5f), 1f, true), 0.25f);
     }
 
     static void BuildDojo(Transform buildings, Transform world)
@@ -384,8 +621,6 @@ public static class VillageBuilder
 
         var yard = new GameObject("DojoYard").transform;
         yard.SetParent(world, false);
-        GroundShape("FloorMat", yard, sqr, new Color(0.78f, 0.68f, 0.48f), DojoYard.size, -93, DojoYard.center);
-        GroundShape("Ring", yard, ring, new Color(0.65f, 0.5f, 0.32f), new Vector2(4.5f, 3f), -92, DummyPos + new Vector2(0f, 0.2f));
         PointLight("Light_Dojo", yard, new Vector2(-16f, -12.4f), new Color(1f, 0.92f, 0.75f), 0.8f, 6.5f, 1f, true, 0.45f);
         var fences = new GameObject("Fences").transform;
         fences.SetParent(yard, false);
@@ -413,9 +648,15 @@ public static class VillageBuilder
 
         BoxCol(Decor(yard, "Crate_Long", new Vector2(-21.6f, -15.8f)), new Vector2(1.4f, 0.3f));
         CircleCol(Decor(yard, "Pot_Large", new Vector2(-10.2f, -9.3f), 0.8f), 0.4f);
+        BoxCol(Decor(yard, "R_Spears", new Vector2(-22.0f, -12.0f)), new Vector2(1.2f, 0.3f));
+        CircleCol(Decor(yard, "R_Shield_Round", new Vector2(-22.2f, -14.2f)), 0.25f);
+        // Banners flanking the gate, outside its opening (pole circles only).
+        CircleCol(Decor(yard, "R_Banner_Red", new Vector2(-13.7f, -7.9f)), 0.12f);
+        CircleCol(Decor(yard, "R_Banner_Red", new Vector2(-10.5f, -7.9f), 1f, true), 0.12f);
     }
 
-    /// <summary>Six villager homes in two clusters along the north paths and one by the pond. Three get porch lanterns.</summary>
+    /// <summary>Eleven villager homes: two clusters along the north paths, one by the pond and five Riverside houses on
+    /// the north lanes. Five get porch lanterns.</summary>
     static void BuildHomes(Transform buildings)
     {
         var root = new GameObject("Homes").transform;
@@ -426,6 +667,28 @@ public static class VillageBuilder
         Home(root, "Home_NE1", ArtHouseC, new Vector2(9.5f, 9.4f), false, "Light_DoorHomeNE", out _);
         Home(root, "Home_NE2", ArtHouseG, new Vector2(15.5f, 9.4f), false, null, out _);
         Home(root, "Home_SE", ArtHouseE, new Vector2(7.5f, -7.4f), true, "Light_DoorHomeSE", out landingBao);
+        // Riverside houses on the two north lanes (y 14..15), bases 0.4 u behind the lane.
+        Home(root, "Home_N1", ArtTwoStorey, new Vector2(-9.0f, 15.4f), false, "Light_DoorHomeN1", out landingSen);
+        Home(root, "Home_N2", ArtLarge1, new Vector2(-16.0f, 15.4f), false, null, out _);
+        Home(root, "Home_N3", ArtMedium3, new Vector2(-22.5f, 15.4f), false, null, out _);
+        Home(root, "Home_N4", ArtLarge2, new Vector2(9.0f, 15.4f), false, "Light_DoorHomeN4", out _);
+        Home(root, "Home_N5", ArtHouseSmall, new Vector2(14.5f, 15.4f), false, null, out _);
+    }
+
+    /// <summary>Riverside huts (not homes): field shed, the net-mender's gazebo by the pond, cloth hut, tall hut and the
+    /// lookout across the bridge. Same ArtBuilding path (measured span collider, caster, drop shadow, blocked rect).</summary>
+    static void BuildSmallBuildings(Transform buildings)
+    {
+        var root = new GameObject("SmallBuildings").transform;
+        root.SetParent(buildings, false);
+        ArtBuilding(root, "FieldShed", new Vector2(21.0f, 15.6f), ArtLongRoof, false, null, 0f, out _);
+        var hut = ArtBuilding(root, "NetHut", new Vector2(22.6f, -12.0f), ArtGazebo, false, null, 0f, out float gx);
+        // Lantern under the roof eave between the left post and the middle post.
+        HouseLantern(hut, "Light_Gazebo", new Vector2(LocalX(ArtGazebo.sprite, 1272f), LocalY(ArtGazebo.sprite, ArtGazebo.deckRowPx)),
+            new Vector2(gx, -0.4f), LanternLight, 0.8f, 4f);
+        ArtBuilding(root, "ClothHut", new Vector2(-6.4f, -14.6f), ArtHutCloth, false, null, 0f, out _);
+        ArtBuilding(root, "TallHut", new Vector2(-26.5f, 3.0f), ArtHutTall, false, null, 0f, out _);
+        ArtBuilding(root, "Lookout_East", new Vector2(29.0f, -5.0f), ArtWatchtower, false, null, 0f, out _);
     }
 
     static Transform Home(Transform parent, string name, BuildingArt a, Vector2 basePos, bool flip, string lightName, out Vector2 landing)
@@ -447,10 +710,8 @@ public static class VillageBuilder
         BoxCol(Decor(root, "Bench", new Vector2(-2.6f, 4.1f)), new Vector2(1.5f, 0.3f));
         CircleCol(Decor(root, "Tripod_Pot", new Vector2(-2.2f, -4.8f)), 0.3f);
         // Pond
-        Decor(root, "Boat_Large", new Vector2(15.0f, -13.0f), 1f, false, false); // on the water; the pond collider blocks
-        BoxCol(Decor(root, "Boat_Small", new Vector2(19.8f, -10.6f)), new Vector2(2.2f, 0.4f));
-        BoxCol(Decor(root, "Rack_Fish", new Vector2(21.8f, -9.0f)), new Vector2(2.4f, 0.3f));
-        BoxCol(Decor(root, "Frame_Net", new Vector2(8.4f, -13.6f)), new Vector2(2.2f, 0.3f));
+        BoxCol(Decor(root, "Boat_Small", new Vector2(7.0f, -11.6f)), new Vector2(2.2f, 0.4f)); // beached on the west shore
+        BoxCol(Decor(root, "Rack_Fish", new Vector2(22.6f, -8.4f)), new Vector2(2.4f, 0.3f));
         // Homes
         BoxCol(Decor(root, "Rack_Cloth", new Vector2(-27.0f, 10.2f), 0.8f), new Vector2(2.0f, 0.3f));
         CircleCol(Decor(root, "Pot_Medium", new Vector2(-12.9f, 9.6f), 0.8f), 0.25f);
@@ -462,18 +723,90 @@ public static class VillageBuilder
         var tower = Decor(root, "Watchtower", new Vector2(6.5f, -16.2f));
         BoxCol(tower, new Vector2(2.2f, 0.6f));
         FootprintCaster(tower, new Vector2(0f, 0.3f), new Vector2(2.2f, 0.6f), false);
+
+        // Waterfront east of the pond (by the net-mender's gazebo) and the hanging net on the west shore.
+        var rack = Decor(root, "R_Rack_FishLong", new Vector2(22.6f, -15.2f));
+        BoxCol(rack, new Vector2(2.6f, 0.3f));
+        FootprintCaster(rack, new Vector2(0f, 0.15f), new Vector2(2.6f, 0.3f), false);
+        BoxCol(Decor(root, "R_Net_Big", new Vector2(22.6f, -18.2f)), new Vector2(2.0f, 0.3f));
+        // (plan 3.0, -11.2 overlaps LampPost_PathSouth's sprite; moved east, still south of the pond path)
+        BoxCol(Decor(root, "R_Net_Hanging", new Vector2(4.4f, -11.4f)), new Vector2(1.0f, 0.3f));
+        var sand = ArtGround(root, "R_Ground_Sand", new Vector2(22.6f, -12.6f), 1f, -70);
+        sand.gameObject.name = "GazeboSand";
+
+        // North lanes: banner pole beside Home_N1, pot and barrel beside the Home_N1 / Home_N4 stairs (off the lane),
+        // six short garden fences between the houses (decor, no colliders).
+        Decor(root, "R_Pole_Banner", new Vector2(-12.3f, 15.5f));
+        CircleCol(Decor(root, "R_Pot_Big", new Vector2(-10.4f, 15.2f), 0.6f), 0.3f);
+        CircleCol(Decor(root, "R_Barrel_Fish", new Vector2(10.4f, 15.2f), 0.6f), 0.3f);
+        var fences = new (string s, float x)[]
+        {
+            ("R_Fence_PicketA", -27.1f), ("R_Fence_Rail", -25.4f), ("R_Fence_PicketA", -19.6f),
+            ("R_Fence_PicketB", 12.2f), ("R_Fence_PicketC", 16.9f), ("R_Fence_PicketD", 18.3f),
+        };
+        foreach (var f in fences) Decor(root, f.s, new Vector2(f.x, 15.6f), FenceScale);
+
+        BuildBorder(world);
+    }
+
+    /// <summary>Visible border (the solid border is the invisible hedge boxes): stone/mossy/boulder wall pieces edge to
+    /// edge along the top (y 20.0) and bottom (y -20.6) with a gap for the stream, bush rows down the sides
+    /// (x -30.5 / 30.5, every 1.8 u). Drop shadows, no colliders, no casters.</summary>
+    static void BuildBorder(Transform world)
+    {
+        var root = new GameObject("Border").transform;
+        root.SetParent(world, false);
+        int k = 0;
+        WallRow(root, 20.0f, -30.6f, 24.8f, ref k);
+        WallRow(root, 20.0f, 28.2f, 30.6f, ref k);
+        WallRow(root, -20.6f, -30.6f, 24.8f, ref k);
+        WallRow(root, -20.6f, 28.2f, 30.6f, ref k);
+        string[] bushes = { "R_Bush_Round", "R_Bush_A", "R_Bush_B", "R_Hedge_Flower" };
+        int b = 0;
+        for (float y = -19.0f; y <= 19.0f; y += 1.8f)
+        {
+            Decor(root, bushes[b % bushes.Length], new Vector2(-30.5f, y), 1f, b % 2 == 1);
+            Decor(root, bushes[(b + 2) % bushes.Length], new Vector2(30.5f, y), 1f, b % 2 == 0);
+            b++;
+        }
+    }
+
+    /// <summary>Wall pieces cycling through the five wall sprites, stretched slightly in x so the run fills x0..x1 exactly.</summary>
+    static void WallRow(Transform parent, float y, float x0, float x1, ref int k)
+    {
+        string[] walls = { "R_Wall_StoneA", "R_Wall_StoneB", "R_Wall_StoneC", "R_Wall_Mossy", "R_Wall_Boulder" };
+        float len = x1 - x0, sum = 0f;
+        var picks = new List<(string s, float w)>();
+        for (int i = k; sum < len - 0.5f || picks.Count == 0; i++)
+        {
+            string s = walls[i % walls.Length];
+            var sp = Art(s);
+            float w = sp != null ? sp.bounds.size.x : 1.8f;
+            picks.Add((s, w));
+            sum += w;
+        }
+        // Drop the last piece if the run then needs less stretching than squeezing with it.
+        float last = picks[picks.Count - 1].w;
+        if (picks.Count > 1 && Mathf.Abs(len / (sum - last) - 1f) < Mathf.Abs(len / sum - 1f)) { picks.RemoveAt(picks.Count - 1); sum -= last; }
+        float sx = len / sum, x = x0;
+        foreach (var p in picks)
+        {
+            float w = p.w * sx;
+            Decor(parent, p.s, new Vector2(x + w * 0.5f, y), 1f, k % 3 == 1).GetChild(0).localScale = new Vector3(sx, 1f, 1f);
+            x += w;
+            k++;
+        }
     }
 
     static void BuildField(Transform world)
     {
         var root = new GameObject("Field").transform;
         root.SetParent(world, false);
-        root.localPosition = FieldPos;
-        GroundShape("Soil", root, sqr, new Color(0.4f, 0.28f, 0.18f), FieldSize, -96);
-        for (int row = 0; row < 4; row++)
+        root.localPosition = FieldPos; // the soil is painted by BuildGround
+        // Crop rows: small fern clumps, Y-sorted, no colliders.
+        for (int row = 0; row < 3; row++)
             for (int c = 0; c < 6; c++)
-                GroundShape("Crop", root, cir, new Color(0.35f, 0.65f, 0.25f), new Vector2(0.45f, 0.35f), -90,
-                    new Vector2(-2.5f + c * 1f, -1.4f + row * 0.95f));
+                ArtSprite(Prop(root, "Crop", new Vector2(-2.5f + c * 1f, -1.25f + row * 0.95f)), "R_Fern_Small", Vector2.zero, 0.5f, (row + c) % 2 == 1);
         var fences = new GameObject("Fences").transform;
         fences.SetParent(root, false);
         float hx = FieldSize.x * 0.5f + 0.3f, hy = FieldSize.y * 0.5f + 0.3f;
@@ -578,7 +911,7 @@ public static class VillageBuilder
         wander.player = player;
         blockedCircles.Add(new Vector3(TomoHome.x, TomoHome.y, 4f));
 
-        NPC(root, "LittleMei", "Little Mei", new Vector2(11f, -9.5f), new Color(0.95f, 0.55f, 0.7f), new Color(1f, 1f, 1f), new[]
+        NPC(root, "LittleMei", "Little Mei", new Vector2(11.6f, -8.4f), new Color(0.95f, 0.55f, 0.7f), new Color(1f, 1f, 1f), new[]
         {
             "The pond has frogs! Really big ones!",
             "Grandpa Hollis says the waystone hums at night. I want to see it glow.",
@@ -598,6 +931,21 @@ public static class VillageBuilder
             "Morning! The pond's calm today. Good day for mending nets.",
             "That big boat by the reeds was my father's. I still take her out at dawn.",
             "The waystone south of here hums when someone travels. You can feel it in the water.",
+        });
+
+        NPC(root, "OldSen", "Old Sen", landingSen, new Color(0.6f, 0.5f, 0.38f), new Color(0.85f, 0.85f, 0.8f), new[]
+        {
+            "These north houses are the oldest in Ashvale. My grandfather raised this one on twelve stilts.",
+            "When the river floods, the whole village climbs up here and waits it out.",
+            "Brann says the Warden's fire can melt steel. I say: then don't let it touch you.",
+        });
+
+        // Beside the gazebo's front-right post (centred in front of it she would hide the small hut).
+        NPC(root, "ThuNetMender", "Thu the Net-Mender", new Vector2(23.55f, -12.35f), new Color(0.35f, 0.7f, 0.45f), new Color(0.95f, 0.75f, 0.35f), new[]
+        {
+            "Mind the nets, they're drying. I mend every one by hand.",
+            "Bao brings in the fish, I keep the nets whole. Fair trade.",
+            "Cross the bridge to the east bank if you want a quiet view of the river.",
         });
         return root.childCount;
     }
@@ -776,8 +1124,9 @@ public static class VillageBuilder
         var scaleRng = new System.Random(777); // separate stream so the position draws keep the old order
         var placed = new List<Vector2>();
 
+        const int TreeTarget = 26, RockTarget = 12, TuftTarget = 16, BushTarget = 18;
         int trees = 0;
-        for (int attempt = 0; attempt < 4000 && trees < 30; attempt++)
+        for (int attempt = 0; attempt < 4000 && trees < TreeTarget; attempt++)
         {
             var p = RandomPoint(rng, -18.5f, 17.5f);
             if (IsBlocked(p) || TooClose(placed, p, 2.6f)) continue;
@@ -786,9 +1135,9 @@ public static class VillageBuilder
             trees++;
         }
 
-        string[] rockSprites = { "Rocks_ShrubA", "Rocks_ShrubB", "Bush_Rocks" };
+        string[] rockSprites = { "Rocks_ShrubA", "Rocks_ShrubB", "Bush_Rocks", "R_Boulders" };
         int rocks = 0;
-        for (int attempt = 0; attempt < 4000 && rocks < 12; attempt++)
+        for (int attempt = 0; attempt < 4000 && rocks < RockTarget; attempt++)
         {
             var p = RandomPoint(rng, -19f, 19f);
             if (IsBlocked(p) || TooClose(placed, p, 1.6f)) continue;
@@ -805,13 +1154,11 @@ public static class VillageBuilder
             c.offset = new Vector2(0f, 0.2f * k);
             rocks++;
         }
-        if (trees < 30 || rocks < 12) Debug.LogWarning("[VillageBuilder] Placed only " + trees + " trees and " + rocks + " rocks.");
-
         // Grass tufts (decor, no colliders) on their own random stream.
         string[] tuftSprites = { "Grass_TuftA", "Grass_TuftB", "Grass_Rock" };
         var trng = new System.Random(4321);
         int tufts = 0;
-        for (int attempt = 0; attempt < 4000 && tufts < 16; attempt++)
+        for (int attempt = 0; attempt < 4000 && tufts < TuftTarget; attempt++)
         {
             var p = RandomPoint(trng, -19f, 19f);
             if (IsBlocked(p) || TooClose(placed, p, 1.2f)) continue;
@@ -820,18 +1167,43 @@ public static class VillageBuilder
             ArtSprite(g, tuftSprites[tufts % tuftSprites.Length], Vector2.zero, 0.45f, tufts % 2 == 1);
             tufts++;
         }
+
+        // Riverside bushes and ferns (decor with a small drop shadow, no colliders) on their own random stream.
+        string[] bushSprites = { "R_Bush_Round", "R_Bush_A", "R_Fern_Small", "R_Bush_B", "R_Bush_C", "R_Bush_Flower" };
+        var brng = new System.Random(5678);
+        int bushes = 0;
+        for (int attempt = 0; attempt < 4000 && bushes < BushTarget; attempt++)
+        {
+            var p = RandomPoint(brng, -19f, 19f);
+            if (IsBlocked(p) || TooClose(placed, p, 1.4f)) continue;
+            placed.Add(p);
+            var g = Prop(root, "Bush", p);
+            var sr = ArtSprite(g, bushSprites[bushes % bushSprites.Length], Vector2.zero, 0.7f, bushes % 2 == 1);
+            float w = sr.sprite != null ? sr.sprite.bounds.size.x * 0.7f : 0.8f;
+            DropShadow(g, new Vector2(w * 0.9f, 0.3f));
+            bushes++;
+        }
+        if (trees < TreeTarget || rocks < RockTarget || tufts < TuftTarget || bushes < BushTarget)
+            Debug.LogWarning("[VillageBuilder] Placed only " + trees + " trees, " + rocks + " rocks, " + tufts + " tufts and " + bushes + " bushes.");
     }
 
-    /// <summary>Palm or leafy tree sprite (the old dark/light canopy draw picks the kind) with its trunk on the root,
+    // Tree kinds: sprite, trunk x (sheet px, measured), base scale (+0..0.2 random).
+    static readonly (string sprite, float trunkPx, float scale)[] TreeKinds =
+    {
+        ("Tree_Palm", 787f, 1.3f), ("Tree_Leafy", 937f, 1.3f),
+        ("R_Tree_Grove", 90f, 1.0f), ("R_Palm", 1321f, 1.3f), ("R_Tree_Small", 1406f, 1.3f),
+    };
+
+    /// <summary>Tree sprite of one of five kinds (the old canopy draw picks the kind) with its trunk on the root,
     /// trunk collider and caster.</summary>
     static void Tree(Transform parent, Vector2 p, System.Random rng, System.Random scaleRng)
     {
         var t = Prop(parent, "Tree", p);
-        bool palm = rng.NextDouble() < 0.5;
-        string s = palm ? "Tree_Palm" : "Tree_Leafy";
-        float scale = 1.3f + 0.2f * (float)scaleRng.NextDouble();
+        var kind = TreeKinds[Mathf.Min(TreeKinds.Length - 1, (int)(rng.NextDouble() * TreeKinds.Length))];
+        string s = kind.sprite;
+        float scale = kind.scale + 0.2f * (float)scaleRng.NextDouble();
         bool flip = scaleRng.NextDouble() < 0.5;
-        float trunk = LocalX(s, palm ? 787f : 937f, flip, scale);
+        float trunk = LocalX(s, kind.trunkPx, flip, scale);
         DropShadow(t, new Vector2(2.4f, 0.8f));
         FootprintCaster(t, new Vector2(0f, 0.15f), new Vector2(0.5f, 0.25f), true);
         ArtSprite(t, s, new Vector2(-trunk, 0f), scale, flip);
@@ -844,20 +1216,14 @@ public static class VillageBuilder
     {
         var root = new GameObject("Flowers").transform;
         root.SetParent(world, false);
-        var colors = new[] { new Color(0.95f, 0.3f, 0.35f), new Color(1f, 0.85f, 0.3f), new Color(0.95f, 0.95f, 0.95f), new Color(0.7f, 0.45f, 0.95f) };
-        // Small beds beside the house doors (decor, no colliders).
+        // Small flower bushes beside the house doors (Y-sorted decor, no colliders).
         var beds = new[]
         {
             new Vector2(-1.9f, 9.5f), new Vector2(1.9f, 9.5f), new Vector2(-15.0f, 3.5f), new Vector2(-18.4f, 3.5f),
             new Vector2(15.4f, 3.5f), new Vector2(18.6f, 3.5f), new Vector2(-14.2f, -6.6f), new Vector2(-10.0f, -6.6f),
         };
-        int k = 0;
-        foreach (var b in beds)
-            for (int i = 0; i < 5; i++)
-            {
-                var off = new Vector2((i - 2) * 0.32f, (i % 2) * 0.22f - 0.1f);
-                GroundShape("Flower", root, cir, colors[(k++) % colors.Length], Vector2.one * 0.2f, -90, b + off);
-            }
+        for (int i = 0; i < beds.Length; i++)
+            ArtSprite(Prop(root, "Flower", beds[i]), "R_Bush_Flower", Vector2.zero, 0.5f, i % 2 == 1);
     }
 
     // ---------------- helpers ----------------
@@ -907,10 +1273,14 @@ public static class VillageBuilder
 
     /// <summary>Sheet x pixel -> local x of a placed sprite (scale and flipX applied).</summary>
     static float LocalX(string sprite, float sheetPx, bool flip = false, float scale = 1f)
-        => VillageArtSetup.PxToLocalX(sprite, sheetPx) * scale * (flip ? -1f : 1f);
+        => (IsSheet2(sprite) ? VillageArt2Setup.PxToLocalX(sprite, sheetPx) : VillageArtSetup.PxToLocalX(sprite, sheetPx)) * scale * (flip ? -1f : 1f);
 
     /// <summary>Sheet row (top-down) -> local y above the pivot of a placed sprite.</summary>
-    static float LocalY(string sprite, float sheetRow, float scale = 1f) => VillageArtSetup.RowToLocalY(sprite, sheetRow) * scale;
+    static float LocalY(string sprite, float sheetRow, float scale = 1f)
+        => (IsSheet2(sprite) ? VillageArt2Setup.RowToLocalY(sprite, sheetRow) : VillageArtSetup.RowToLocalY(sprite, sheetRow)) * scale;
+
+    /// <summary>Sheet-2 (Riverside atlas) sprites carry the "R_" prefix; their px/rows are sheet-2 source coordinates.</summary>
+    static bool IsSheet2(string sprite) => sprite.StartsWith("R_", System.StringComparison.Ordinal);
 
     /// <summary>Y-sorted prop root with an art sprite, an optional drop shadow and a blocked rect (inflated 1) for trees/rocks.</summary>
     static Transform Decor(Transform parent, string sprite, Vector2 pos, float scale = 1f, bool flip = false, bool shadow = true)

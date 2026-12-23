@@ -1,0 +1,7 @@
+{
+  "task_id": "task-village-tiles",
+  "task_description": "Finish the Village of Ashvale tileset look with the Riverside sheet (Assets/Art/House/Pixel Art Riverside Village Tileset.png): generated atlas with seamless processed tiles and mask-sliced objects, a lit Unity Tilemap ground (grass, dirt paths with soft edges, cobble plaza, sand dojo yard, soil field), a tiled pond with a walkable pier and moored boats, a stream with the arched bridge, 5 new stilt houses on two north lanes plus small huts, 2 new villagers, waterfront and village dressing, stone-wall/bush border, and the 3 art-review fixes. Gameplay, mapping, village name and lighting conventions unchanged. Detailed reference: e:\\Demo\\.agents\\tasks\\tiles-plan.md. No commits.",
+  "status": "completed",
+  "feature_order": ["FEAT-001", "FEAT-002", "FEAT-003"],
+  "blocked_reason": null
+}

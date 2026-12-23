@@ -1061,6 +1061,28 @@ TextureImporter:
       indices: 
       edges: []
       weights: []
+    - serializedVersion: 2
+      name: Lantern_Cage
+      rect:
+        serializedVersion: 2
+        x: 1483
+        y: 313
+        width: 38
+        height: 79
+      alignment: 7
+      pivot: {x: 0.5, y: 0}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: 0
+      bones: []
+      spriteID: 31e905b67e513dd4cb2cffe743f48f5b
+      internalID: -1400533048
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
     outline: []
     customData: 
     physicsShape: []
@@ -1101,6 +1123,7 @@ TextureImporter:
       House_F: -2127937015
       House_G: 1059069498
       Hut_Pot: 1844046644
+      Lantern_Cage: -1400533048
       Pavilion: 286665423
       Post_Lantern: -806022496
       Pot_Jar: 1868485592

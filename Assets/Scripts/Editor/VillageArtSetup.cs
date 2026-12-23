@@ -52,6 +52,7 @@ public static class VillageArtSetup
         new Seed("Tripod_Pot", 1149, 1253, 598, 772),
         new Seed("Stall_Market", 1254, 1410, 598, 772),
         new Seed("Post_Lantern", 1411, 1530, 598, 772),
+        new Seed("Lantern_Cage", 1483, 1520, 632, 710), // sub-slice inside Post_Lantern: the hanging cage with its cap, no post
         new Seed("Boat_Large", 4, 306, 773, 869),
         new Seed("Boat_Small", 307, 476, 773, 869),
         new Seed("Basket", 477, 570, 773, 869),
