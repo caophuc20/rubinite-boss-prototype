@@ -26,6 +26,7 @@ public static class TravelService
     {
         new MapInfo("BossArena", "Scarlet Arena", "Scarlet Arena (Boss)"),
         new MapInfo("Village", "Village of Ashvale", "Village of Ashvale"),
+        new MapInfo("SakuraFalls", "Sakura Falls", "Sakura Falls"),
     };
 
     public static IReadOnlyList<MapInfo> Maps => maps;

@@ -1,0 +1,12 @@
+{
+  "verdict": "APPROVED",
+  "findings": [
+    "Reflection overlap banding (non-blocking): each capsule piece is mirrored at alpha 0.32, so overlaps show darker stripes; render pieces opaque and fade the whole copy, or mirror one combined sprite.",
+    "Reflection not masked at the shore (non-blocking, documented): the flipped copy draws over grass and cliff rock at the lake edge; clip with a SpriteMask from Sakura_LakeMask or fade near the shore.",
+    "Droplets sort above occluders (non-blocking): WaterFxPool droplets use Default order 5, above the order-0 occluders and the player group regardless of Y; use order 0 so they join the Y-sort.",
+    "Dodge splash not shown in evidence (non-blocking): the dodge shot shows ripples but only one droplet; retake the shot a few frames after OnDodgeStarted.",
+    "Camera clamp not evidenced in play (non-blocking): play shots use an unclamped capture camera; take one game-view shot at a map corner.",
+    "Real input not exercised (non-blocking): movement, dodge, M and E were script-driven; do a short manual keyboard pass."
+  ],
+  "reviewDoc": "e:\\Demo\\.agents\\tasks\\sakura-review.md"
+}

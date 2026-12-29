@@ -52,7 +52,8 @@ public class WeakPoint : MonoBehaviour
         OnClosed?.Invoke(this);
     }
 
-    public void Shatter()
+    /// <summary>Deals shatterDamage x damageMultiplier to the owner (the multiplier comes from a player buff).</summary>
+    public void Shatter(float damageMultiplier = 1f)
     {
         if (!IsExposed) return;
         IsExposed = false;
@@ -65,7 +66,7 @@ public class WeakPoint : MonoBehaviour
             ShapeFX.Spawn(lib.Square, transform.position, CoreColor, 0.22f, 0.05f, 0.45f, 30, v, true, UnityEngine.Random.Range(0f, 90f));
         }
         ShapeFX.Spawn(lib.Ring, transform.position, Color.white, 0.4f, 2.4f, 0.3f, 31, default, true);
-        owner?.ReceiveStrike(shatterDamage, true, transform.position);
+        owner?.ReceiveStrike(shatterDamage * damageMultiplier, true, transform.position);
         OnShattered?.Invoke(this);
         OnClosed?.Invoke(this);
     }

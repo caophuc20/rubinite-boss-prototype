@@ -151,8 +151,9 @@ public class TravelMenuUI : MonoBehaviour
 
     static string ArrivalFor(string scene)
     {
-        if (scene == "Village") return "FromArena";
+        if (scene == "Village") return TravelService.CurrentScene == "SakuraFalls" ? "FromSakura" : "FromArena";
         if (scene == "BossArena") return "FromVillage";
+        if (scene == "SakuraFalls") return "FromVillage";
         return SpawnPoint.DefaultId;
     }
 

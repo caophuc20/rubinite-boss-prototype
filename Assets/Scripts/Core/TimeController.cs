@@ -30,7 +30,7 @@ public class TimeController : MonoBehaviour
     {
         slowMoScale = scale;
         slowMoUntil = Mathf.Max(slowMoUntil, Time.unscaledTime + seconds);
-        if (!paused && Time.unscaledTime >= hitStopUntil) Apply(scale);
+        if (!paused && Time.unscaledTime >= hitStopUntil) Apply(scale * AdminCheats.TimeScale);
     }
 
     public void SetPaused(bool p)
@@ -62,7 +62,7 @@ public class TimeController : MonoBehaviour
         else if (now < hitStopUntil) target = 0f;
         else if (now < slowMoUntil) target = slowMoScale;
         else target = 1f;
-        return target;
+        return target * AdminCheats.TimeScale; // admin panel time scale; 1 = off, pause and hit-stop stay 0
     }
 
     static void Apply(float scale)

@@ -19,6 +19,7 @@ public static class SceneBuilderCommon
     public const string ArtDir = "Assets/Art/Placeholders";
     public const string BossArenaScenePath = "Assets/Scenes/BossArena.unity";
     public const string VillageScenePath = "Assets/Scenes/Village.unity";
+    public const string SakuraFallsScenePath = "Assets/Scenes/SakuraFalls.unity";
     public const string SampleScenePath = "Assets/Scenes/SampleScene.unity";
     const string SpriteLitMat = "Packages/com.unity.render-pipelines.universal/Runtime/Materials/Sprite-Lit-Default.mat";
     const string SpriteUnlitMat = "Packages/com.unity.render-pipelines.universal/Runtime/Materials/Sprite-Unlit-Default.mat";
@@ -128,12 +129,12 @@ public static class SceneBuilderCommon
         return AssetDatabase.LoadAssetAtPath<Sprite>(SoftShadowPath);
     }
 
-    /// <summary>Build Settings = [Village, BossArena, SampleScene] (the game starts in the village),
-    /// keeping only the scenes that exist, all enabled.</summary>
+    /// <summary>Build Settings = [Village, BossArena, SakuraFalls, SampleScene] (the game starts in the village),
+    /// keeping only the scenes that exist, all enabled. Every builder calls this, so the order stays the same.</summary>
     public static void UpdateBuildSettings()
     {
         var scenes = new List<EditorBuildSettingsScene>();
-        foreach (var path in new[] { VillageScenePath, BossArenaScenePath, SampleScenePath })
+        foreach (var path in new[] { VillageScenePath, BossArenaScenePath, SakuraFallsScenePath, SampleScenePath })
             if (File.Exists(path)) scenes.Add(new EditorBuildSettingsScene(path, true));
         EditorBuildSettings.scenes = scenes.ToArray();
     }
@@ -345,17 +346,34 @@ public static class SceneBuilderCommon
         col.radius = 0.3f;
 
         var t = go.transform;
-        DropShadow(t, new Vector2(0.9f, 0.4f));
+        var shadow = DropShadow(t, new Vector2(0.9f, 0.4f));
         FootprintCaster(t, Vector2.zero, new Vector2(0.45f, 0.2f), true);
         var visual = new GameObject("Visual").transform;
         visual.SetParent(t, false);
-        visual.localPosition = new Vector3(0f, 0.6f, 0f);
-        var blue = new Color(0.25f, 0.55f, 1f);
-        var torso = Shape("Torso", visual, sqr, blue, new Vector2(0.6f, 0.6f), 0);
-        var capTop = Shape("CapTop", visual, cir, blue, new Vector2(0.6f, 0.6f), 0, new Vector2(0f, 0.3f));
-        var capBottom = Shape("CapBottom", visual, cir, blue, new Vector2(0.6f, 0.6f), 0, new Vector2(0f, -0.3f));
-        var visor = Shape("Visor", visual, sqr, new Color(0.85f, 0.95f, 1f), new Vector2(0.4f, 0.12f), 1, new Vector2(0f, 0.32f));
-        var facing = UnlitShape("FacingIndicator", t, tri, new Color(1f, 1f, 1f, 0.9f), new Vector2(0.28f, 0.28f), 2, new Vector2(0f, 0f));
+        // Animated sprite (Assets/Player sheet, feet pivot at the root); the capsule only if the sheet is missing.
+        // No FacingIndicator: the sprite flips toward the facing and the strike aims at the visible cursor.
+        var art = PlayerSpriteSetup.EnsureAll();
+        SpriteRenderer bodySprite = null;
+        SpriteRenderer[] blink;
+        if (art.idleFirst != null)
+        {
+            visual.localPosition = Vector3.zero;
+            bodySprite = visual.gameObject.AddComponent<SpriteRenderer>();
+            bodySprite.sprite = art.idleFirst;
+            bodySprite.sortingOrder = 0;
+            bodySprite.sharedMaterial = art.litMaterial != null ? art.litMaterial : mat;
+            var anim = visual.gameObject.AddComponent<Animator>();
+            anim.runtimeAnimatorController = art.controller;
+            anim.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+            anim.updateMode = AnimatorUpdateMode.Normal;
+            blink = new[] { bodySprite };
+        }
+        else blink = BuildPlaceholderVisual(visual);
+        var hop = shadow.gameObject.AddComponent<HopShadow>();
+        hop.body = visual;
+        hop.maxHeight = 0.9f;
+        hop.minScale = 0.55f;
+        hop.fadeMinFactor = 0.45f;
         var aura = UnlitShape("FocusAura", t, ring, new Color(0.3f, 1f, 1f, 0.7f), Vector2.one * 1.4f, 3, new Vector2(0f, 0.6f));
         aura.enabled = false;
 
@@ -364,14 +382,40 @@ public static class SceneBuilderCommon
         focus = go.AddComponent<FocusSystem>();
         health = go.AddComponent<PlayerHealth>();
         var strike = go.AddComponent<PlayerStrike>();
+        var stamina = go.AddComponent<PlayerStamina>();
+        var mana = go.AddComponent<PlayerMana>();
 
+        ctrl.stamina = stamina;
         ctrl.input = input; ctrl.focus = focus; ctrl.health = health; ctrl.bodyCollider = col;
-        ctrl.facingIndicator = facing.transform;
+        ctrl.visual = visual;
         ctrl.SetFacing(Vector2.down);
         focus.input = input; focus.controller = ctrl; focus.focusAura = aura;
         health.controller = ctrl; health.focus = focus;
-        health.blinkRenderers = new[] { torso, capTop, capBottom, visor, facing };
+        health.blinkRenderers = blink;
         strike.input = input; strike.controller = ctrl; strike.bodyCollider = col;
+        if (bodySprite != null)
+        {
+            strike.showSpear = false; // the Attack frames draw the blade and slash
+            var pa = go.AddComponent<PlayerAnimator>();
+            pa.controller = ctrl; pa.strike = strike; pa.health = health;
+            pa.body = bodySprite; pa.animator = bodySprite.GetComponent<Animator>(); pa.visual = visual;
+            pa.deathSprite = art.staticSprite;
+        }
+
+        // Lightning ultimate form (R): logic + visuals; the effects are built at runtime under the UltimateFX child.
+        var vfxSet = LightningVfxSetup.EnsureAll();
+        var ultFx = new GameObject("UltimateFX").transform;
+        ultFx.SetParent(t, false);
+        var ult = go.AddComponent<PlayerUltimate>();
+        ult.input = input; ult.controller = ctrl; ult.strike = strike; ult.stamina = stamina; ult.mana = mana; ult.health = health; ult.focus = focus;
+        var ufx = go.AddComponent<UltimateFx>();
+        ufx.vfx = vfxSet; ufx.ultimate = ult; ufx.controller = ctrl; ufx.strike = strike; ufx.fxRoot = ultFx;
+
+        // Perfect dodge in the form only: VFX1 burst built at runtime under the PerfectDodgeFX child.
+        var dodgeFx = new GameObject("PerfectDodgeFX").transform;
+        dodgeFx.SetParent(t, false);
+        var pdfx = go.AddComponent<PerfectDodgeFx>();
+        pdfx.vfx = vfxSet; pdfx.controller = ctrl; pdfx.ultimate = ult; pdfx.fxRoot = dodgeFx;
 
         // E-interact prompt: a world label at the scene root (not under the player), moved over the current target.
         var interactor = go.AddComponent<PlayerInteractor>();
@@ -382,6 +426,18 @@ public static class SceneBuilderCommon
         interactor.promptText = prompt;
         prompt.transform.parent.gameObject.SetActive(false);
         return go;
+    }
+
+    /// <summary>The old blue capsule (body centre 0.6 above the feet), used only when the player sheet is missing.</summary>
+    static SpriteRenderer[] BuildPlaceholderVisual(Transform visual)
+    {
+        visual.localPosition = new Vector3(0f, 0.6f, 0f);
+        var blue = new Color(0.25f, 0.55f, 1f);
+        var torso = Shape("Torso", visual, sqr, blue, new Vector2(0.6f, 0.6f), 0);
+        var capTop = Shape("CapTop", visual, cir, blue, new Vector2(0.6f, 0.6f), 0, new Vector2(0f, 0.3f));
+        var capBottom = Shape("CapBottom", visual, cir, blue, new Vector2(0.6f, 0.6f), 0, new Vector2(0f, -0.3f));
+        var visor = Shape("Visor", visual, sqr, new Color(0.85f, 0.95f, 1f), new Vector2(0.4f, 0.12f), 1, new Vector2(0f, 0.32f));
+        return new[] { torso, capTop, capBottom, visor };
     }
 
     // ---------------- scene skeleton ----------------
@@ -525,7 +581,7 @@ public static class SceneBuilderCommon
 
     // ---------------- HUD ----------------
 
-    public const string ControlsHint = "WASD/Arrows Move  ·  Space Dodge  ·  Hold Shift Focus  ·  J Strike  ·  E Interact  ·  M Map";
+    public const string ControlsHint = "WASD Move  LMB Attack  RMB Dash  Space Jump  Shift Focus  R Ultimate  E Interact  M Map  I Inventory  1/2/3 Items  F1 Admin";
 
     static readonly Color Gold = new Color(1f, 0.82f, 0.25f, 1f);
     static readonly Color PanelColor = new Color(0.06f, 0.06f, 0.08f, 0.92f);
@@ -537,12 +593,15 @@ public static class SceneBuilderCommon
         public MapBanner banner;
         public DialogueUI dialogue;
         public TravelMenuUI travel;
+        public InventoryUI inventory;
         public Image flash;
         public Text controlsHint;
+        public AdminPanel admin;
+        public AdminDebugOverlay adminOverlay;
     }
 
-    /// <summary>HUD shared by every scene: HP pips, focus meter, controls hint, map banner, dialogue box, travel menu
-    /// and the full-screen flash (last child). Scene-specific pieces (boss bar, end panel) are added by the caller.</summary>
+    /// <summary>HUD shared by every scene: HP pips, stamina and mana bars, focus meter, controls hint, map banner, dialogue box,
+    /// travel menu, inventory panel, admin panel (F1) with its debug overlays and the full-screen flash (last child). Scene-specific pieces (boss bar, end panel) are added by the caller.</summary>
     public static HudRefs BuildCommonHUD(PlayerHealth pHealth, PlayerController pCtrl, FocusSystem focus)
     {
         var r = new HudRefs();
@@ -557,12 +616,28 @@ public static class SceneBuilderCommon
         var root = go.transform;
         r.root = root; r.hud = hud;
 
-        // Player HP (bottom left)
-        MakeText("HPLabel", root, "HP", 28, TextAnchor.MiddleLeft, Color.white, new Vector2(0f, 0f), new Vector2(70f, 60f), new Vector2(60f, 40f));
+        // Player HP (bottom left), stamina and mana bars under it
+        MakeText("HPLabel", root, "HP", 28, TextAnchor.MiddleLeft, Color.white, new Vector2(0f, 0f), new Vector2(70f, 110f), new Vector2(60f, 40f));
         var pips = new Image[5];
         for (int i = 0; i < 5; i++)
-            pips[i] = MakeImage("Pip_" + i, root, new Color(0.95f, 0.25f, 0.3f), new Vector2(0f, 0f), new Vector2(130f + i * 46f, 60f), new Vector2(36f, 36f));
+            pips[i] = MakeImage("Pip_" + i, root, new Color(0.95f, 0.25f, 0.3f), new Vector2(0f, 0f), new Vector2(130f + i * 46f, 110f), new Vector2(36f, 36f));
         hud.hpPips = pips;
+        var barBg = new Color(0.08f, 0.08f, 0.1f, 0.9f);
+        MakeText("StaminaLabel", root, "STA", 20, TextAnchor.MiddleLeft, Color.white, new Vector2(0f, 0f), new Vector2(70f, 72f), new Vector2(60f, 30f));
+        var staBg = MakeImage("StaminaBar", root, barBg, new Vector2(0f, 0f), new Vector2(222f, 72f), new Vector2(220f, 18f));
+        hud.staminaFill = MakeFill("Fill", staBg.transform, new Color(0.45f, 0.9f, 0.35f, 1f));
+        MakeText("ManaLabel", root, "MANA", 20, TextAnchor.MiddleLeft, Color.white, new Vector2(0f, 0f), new Vector2(70f, 44f), new Vector2(60f, 30f));
+        var manaBg = MakeImage("ManaBar", root, barBg, new Vector2(0f, 0f), new Vector2(222f, 44f), new Vector2(220f, 18f));
+        hud.manaFill = MakeFill("Fill", manaBg.transform, new Color(0.3f, 0.5f, 1f, 1f));
+        // Ultimate duration row (y 15..25, under the mana bar at 35..53); GameHUD shows it only while the form is on.
+        var ultRow = new GameObject("UltimateRow", typeof(RectTransform)).GetComponent<RectTransform>();
+        ultRow.SetParent(root, false);
+        Stretch(ultRow);
+        MakeText("UltimateLabel", ultRow, "ULT", 16, TextAnchor.MiddleLeft, new Color(0.35f, 0.95f, 1f, 1f), new Vector2(0f, 0f), new Vector2(70f, 20f), new Vector2(60f, 20f));
+        var ultBg = MakeImage("UltimateBar", ultRow, barBg, new Vector2(0f, 0f), new Vector2(222f, 20f), new Vector2(220f, 10f));
+        hud.ultimateFill = MakeFill("Fill", ultBg.transform, new Color(0.35f, 0.95f, 1f, 1f));
+        hud.ultimateBarRoot = ultRow.gameObject;
+        ultRow.gameObject.SetActive(false);
 
         // Focus meter (bottom centre)
         hud.focusLabel = MakeText("FocusLabel", root, "FOCUS", 24, TextAnchor.MiddleCenter, Color.white,
@@ -571,14 +646,17 @@ public static class SceneBuilderCommon
         hud.focusFill = MakeFill("Fill", focusBg.transform, new Color(0.3f, 0.95f, 1f, 1f));
         hud.focusFill.fillAmount = 0f;
 
-        // Controls hint (bottom right)
+        // Controls hint (bottom right; y 8..36, clear of the focus bar at y 51..69)
         r.controlsHint = MakeText("ControlsHint", root, ControlsHint, 20,
-            TextAnchor.LowerRight, new Color(0.7f, 0.7f, 0.75f, 1f), new Vector2(1f, 0f), new Vector2(-30f, 25f), new Vector2(1400f, 30f));
+            TextAnchor.LowerRight, new Color(0.7f, 0.7f, 0.75f, 1f), new Vector2(1f, 0f), new Vector2(-30f, 8f), new Vector2(1400f, 28f));
         r.controlsHint.rectTransform.pivot = new Vector2(1f, 0f);
 
         r.banner = BuildMapBanner(root);
         r.dialogue = BuildDialoguePanel(root);
         r.travel = BuildTravelMenu(root);
+        r.inventory = BuildInventoryPanel(root, pHealth, pCtrl);
+        r.adminOverlay = BuildAdminOverlay(root);
+        r.admin = BuildAdminPanel(root);
 
         // Full-screen flash (last = on top)
         var flash = MakeImage("Flash", root, new Color(1f, 1f, 1f, 0f), new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
@@ -587,7 +665,88 @@ public static class SceneBuilderCommon
         r.flash = flash;
 
         hud.playerHealth = pHealth; hud.playerController = pCtrl; hud.focus = focus;
+        hud.stamina = pCtrl.GetComponent<PlayerStamina>();
+        hud.mana = pCtrl.GetComponent<PlayerMana>();
+        hud.ultimate = pCtrl.GetComponent<PlayerUltimate>();
         return r;
+    }
+
+    static InventoryUI BuildInventoryPanel(Transform root, PlayerHealth pHealth, PlayerController pCtrl)
+    {
+        // Centre. The root stays active so InventoryUI can poll I / Tab and the quick-use keys; the box toggles.
+        var rt = MakeRect("InventoryPanel", root, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(980f, 600f));
+        var ui = rt.gameObject.AddComponent<InventoryUI>();
+        ui.health = pHealth;
+        ui.stamina = pCtrl.GetComponent<PlayerStamina>();
+        ui.mana = pCtrl.GetComponent<PlayerMana>();
+        var box = MakeImage("Box", rt, PanelColor, new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
+        Stretch(box.rectTransform);
+        ui.box = box.gameObject;
+        ui.titleText = MakeText("Title", box.transform, "INVENTORY", 40, TextAnchor.MiddleCenter, Gold, new Vector2(0.5f, 0.5f), new Vector2(0f, 255f), new Vector2(900f, 56f));
+        MakeImage("Underline", box.transform, new Color(Gold.r, Gold.g, Gold.b, 0.7f), new Vector2(0.5f, 0.5f), new Vector2(0f, 222f), new Vector2(420f, 3f));
+        const int cols = InventoryUI.Columns, rows = 3;
+        ui.slotBgs = new Image[cols * rows];
+        ui.slotNames = new Text[cols * rows];
+        ui.slotCounts = new Text[cols * rows];
+        for (int i = 0; i < cols * rows; i++)
+        {
+            int cx = i % cols, cy = i / cols;
+            var pos = new Vector2(-345f + cx * 230f, 140f - cy * 125f);
+            var bg = MakeImage("Slot_" + i, box.transform, new Color(0.18f, 0.18f, 0.22f, 0.95f), new Vector2(0.5f, 0.5f), pos, new Vector2(210f, 110f));
+            ui.slotBgs[i] = bg;
+            ui.slotNames[i] = MakeText("Name", bg.transform, "", 24, TextAnchor.UpperLeft, Color.white, new Vector2(0.5f, 0.5f), new Vector2(0f, 10f), new Vector2(190f, 80f));
+            ui.slotNames[i].horizontalOverflow = HorizontalWrapMode.Wrap;
+            ui.slotCounts[i] = MakeText("Count", bg.transform, "", 22, TextAnchor.LowerRight, Color.white, new Vector2(0.5f, 0.5f), new Vector2(0f, -10f), new Vector2(190f, 80f));
+        }
+        // Grid spans y = 195 .. -165 (centre 140, 15, -110; height 110).
+        ui.descText = MakeText("Desc", box.transform, "", 24, TextAnchor.MiddleCenter, Color.white, new Vector2(0.5f, 0.5f), new Vector2(0f, -195f), new Vector2(900f, 34f));
+        ui.descText.horizontalOverflow = HorizontalWrapMode.Wrap;
+        ui.feedbackText = MakeText("Feedback", box.transform, "", 24, TextAnchor.MiddleCenter, Gold, new Vector2(0.5f, 0.5f), new Vector2(0f, -230f), new Vector2(900f, 34f));
+        ui.hintText = MakeText("Hint", box.transform, InventoryUI.Hint, 22, TextAnchor.MiddleCenter, new Color(0.7f, 0.7f, 0.75f), new Vector2(0.5f, 0.5f), new Vector2(0f, -268f), new Vector2(900f, 30f));
+        box.gameObject.SetActive(false);
+        return ui;
+    }
+
+    const int AdminRows = 12;
+
+    static AdminPanel BuildAdminPanel(Transform root)
+    {
+        // Middle right, 700 x 820 at 1920x1080, 20 px from the edge. The root stays active so AdminPanel can poll F1; the box toggles.
+        var rt = MakeRect("AdminPanel", root, new Vector2(1f, 0.5f), new Vector2(-370f, 0f), new Vector2(700f, 820f));
+        var ui = rt.gameObject.AddComponent<AdminPanel>();
+        var box = MakeImage("Box", rt, new Color(PanelColor.r, PanelColor.g, PanelColor.b, 0.85f), new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
+        Stretch(box.rectTransform);
+        ui.box = box.gameObject;
+        ui.titleText = MakeText("Title", box.transform, AdminPanel.Title, 34, TextAnchor.MiddleCenter, Gold, new Vector2(0.5f, 0.5f), new Vector2(0f, 365f), new Vector2(660f, 50f));
+        ui.tabsText = MakeText("Tabs", box.transform, "", 18, TextAnchor.MiddleCenter, new Color(0.7f, 0.7f, 0.75f), new Vector2(0.5f, 0.5f), new Vector2(0f, 318f), new Vector2(660f, 30f));
+        MakeImage("Underline", box.transform, new Color(Gold.r, Gold.g, Gold.b, 0.7f), new Vector2(0.5f, 0.5f), new Vector2(0f, 296f), new Vector2(620f, 3f));
+        ui.rowLabels = new Text[AdminRows];
+        ui.rowValues = new Text[AdminRows];
+        for (int i = 0; i < AdminRows; i++)
+        {
+            float y = 262f - i * 44f;
+            ui.rowLabels[i] = MakeText("Row_" + i, box.transform, "", 24, TextAnchor.MiddleLeft, Color.white, new Vector2(0.5f, 0.5f), new Vector2(-50f, y), new Vector2(560f, 40f));
+            ui.rowValues[i] = MakeText("Value_" + i, box.transform, "", 24, TextAnchor.MiddleRight, Color.white, new Vector2(0.5f, 0.5f), new Vector2(50f, y), new Vector2(560f, 40f));
+        }
+        // Rows span y = 282 .. -242.
+        ui.feedbackText = MakeText("Feedback", box.transform, "", 22, TextAnchor.MiddleCenter, Gold, new Vector2(0.5f, 0.5f), new Vector2(0f, -290f), new Vector2(660f, 34f));
+        ui.hintText = MakeText("Hint", box.transform, AdminPanel.Hint, 18, TextAnchor.MiddleCenter, new Color(0.7f, 0.7f, 0.75f), new Vector2(0.5f, 0.5f), new Vector2(0f, -360f), new Vector2(660f, 56f));
+        box.gameObject.SetActive(false);
+        return ui;
+    }
+
+    static AdminDebugOverlay BuildAdminOverlay(Transform root)
+    {
+        // Top left, x 20..500 (clear of the arena boss bar at x 510..1410). The texts toggle; the overlay root stays active.
+        var rt = MakeRect("AdminOverlay", root, new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
+        Stretch(rt);
+        var ov = rt.gameObject.AddComponent<AdminDebugOverlay>();
+        ov.lineMaterial = unlitMat;
+        ov.fpsText = MakeText("Fps", rt, "", 22, TextAnchor.UpperLeft, new Color(0.6f, 1f, 0.6f, 1f), new Vector2(0f, 1f), new Vector2(260f, -36f), new Vector2(480f, 32f));
+        ov.readoutText = MakeText("Readout", rt, "", 20, TextAnchor.UpperLeft, new Color(0.9f, 0.9f, 0.95f, 1f), new Vector2(0f, 1f), new Vector2(260f, -170f), new Vector2(480f, 220f));
+        ov.fpsText.gameObject.SetActive(false);
+        ov.readoutText.gameObject.SetActive(false);
+        return ov;
     }
 
     static MapBanner BuildMapBanner(Transform root)

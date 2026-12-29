@@ -1,7 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-/// <summary>Named arrival point for scene travel (ids: Default, FromVillage, FromArena). Looked up by SceneEntry.</summary>
+/// <summary>Named arrival point for scene travel (ids: Default, FromVillage, FromArena, FromSakura). Looked up by SceneEntry.</summary>
 public class SpawnPoint : MonoBehaviour
 {
     public const string DefaultId = "Default";

@@ -1,0 +1,7 @@
+{
+  "task_id": "task-sakura-falls",
+  "task_description": "Add a third map 'Sakura Falls' (Assets/Scenes/SakuraFalls.unity) built by Tools/Build Sakura Falls from the painted image 'Assets/Art/Sakura Waterfall Lake in Bloom.png': hand-authored collision, Y-sort occluders cut from the image, a WALKABLE lake with water-movement effects under the player (ripples, splashes, reflection), custom URP 2D shaders, particles, lights, an optional shrine-keeper NPC, and travel wiring (TravelService map table, M menu, a second Village portal). Village and Boss Arena must keep working. Authoritative text: e:\\Demo\\.agents\\tasks\\sakura-task.md; plan: e:\\Demo\\.agents\\tasks\\sakura-plan.md. Do NOT commit or push.",
+  "status": "completed",
+  "feature_order": ["FEAT-001", "FEAT-002", "FEAT-003"],
+  "blocked_reason": null
+}

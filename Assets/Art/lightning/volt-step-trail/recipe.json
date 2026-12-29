@@ -1,0 +1,33 @@
+{
+  "schema": "pvfx.recipe/1",
+  "effect": "lightning/volt-step-trail",
+  "revision": "sha256:965c0b97f877ad3ac2a874eba76d27046c582c19329cc0aa4ecd6a03e515c58d",
+  "renderer": "pvfx-fx/0.1.0+quickjs-ng-0.16.2+pixelfx-0.3.0-a841596",
+  "tier": "strict",
+  "seed": 2026121406,
+  "options": {
+    "seed": 3611660169
+  },
+  "overrides": {
+    "seed": null,
+    "options": {}
+  },
+  "profile": {
+    "schema": "pvfx.export-profile/0.3-dev",
+    "id": "profile.web-studio",
+    "sprite_sheet": {
+      "layout": "grid",
+      "columns": 8,
+      "trim": "none",
+      "padding": 0,
+      "extrude": 0,
+      "scale": 1,
+      "deduplicate": false
+    },
+    "manifest": true,
+    "warning_policy": "allow",
+    "engines": [
+      "plain"
+    ]
+  }
+}

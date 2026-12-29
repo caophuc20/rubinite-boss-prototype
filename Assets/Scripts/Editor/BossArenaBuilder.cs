@@ -56,6 +56,8 @@ public static class BossArenaBuilder
         setup.entry.banner = hud.banner;
 
         var lighting = FinishLighting(setup, 0.5f, new Color(0.8f, 0.55f, 0.75f));
+        var rain = AmbientArtSetup.AddRain(setup, lighting, false); // available, off by default (rain is on in the Village only; SceneLighting.SetRain)
+        AmbientArtSetup.RegisterCaustics(lighting); // no caustics here: empty list, SetCaustics is a no-op
 
         EditorSceneManager.MarkSceneDirty(scene);
         Directory.CreateDirectory("Assets/Scenes");
@@ -64,8 +66,9 @@ public static class BossArenaBuilder
         UpdateBuildSettings();
 
         AssetDatabase.SaveAssets();
-        Debug.Log("[BossArenaBuilder] Built " + ScenePath + " and updated Build Settings ([Village, BossArena, SampleScene], existing scenes only)."
-            + " lights=" + lighting.lights.Length + " shadowLights=" + lighting.shadowLights.Length + " casters=" + casterCount);
+        Debug.Log("[BossArenaBuilder] Built " + ScenePath + " and updated Build Settings ([Village, BossArena, SakuraFalls, SampleScene], existing scenes only)."
+            + " lights=" + lighting.lights.Length + " shadowLights=" + lighting.shadowLights.Length + " casters=" + casterCount
+            + " rain=" + (rain != null && lighting.rainEnabled ? "on" : "off"));
     }
 
     // ---------------- arena ----------------
@@ -263,6 +266,12 @@ public static class BossArenaBuilder
         ctrl = go.AddComponent<BossController>();
         ctrl.health = health; ctrl.weakPoints = weak; ctrl.bodyRenderer = bodySr; ctrl.body = body; ctrl.eye = eye;
         ctrl.animator = animator; ctrl.flipRoot = anchors;
+        // Electrified paralysis from the player's ultimate form; the visuals are built at runtime.
+        var para = go.AddComponent<Paralyzable>();
+        para.vfx = LightningVfxSetup.EnsureAll(); para.body = bodySr;
+        para.fieldScale = 1.35f; // EMP ring 4.05 x 2.7 u around the 2.7 u tall boss
+        para.sparkAreaCenter = new Vector2(0f, 1.1f); para.sparkAreaSize = new Vector2(1.2f, 1.9f);
+        para.labelHeight = 3.4f; para.lightRadius = 3f; para.lightHeight = 1.1f;
 
         var focusTarget = go.AddComponent<BossFocusTarget>();
         focusTarget.health = health; focusTarget.weakPoints = weak; focusTarget.marks = marks;

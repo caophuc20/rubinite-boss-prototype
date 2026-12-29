@@ -110,7 +110,7 @@ public class FocusSystem : MonoBehaviour
     {
         bool held = input != null && input.FocusHeld;
         if (!held) interruptLatched = false;
-        IsFocusing = held && !interruptLatched && controller != null && controller.CanAct;
+        IsFocusing = held && !interruptLatched && controller != null && controller.CanAct && !controller.IsJumping;
 
         SelectTarget();
         bool exposed = Exposed;

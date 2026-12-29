@@ -30,10 +30,12 @@ public class PlayerHealth : MonoBehaviour
 
     void Start() => OnChanged?.Invoke(Current, max);
 
-    /// <summary>Returns false if the hit was ignored (invulnerable, dodging, i-frames, dead, or game over).</summary>
-    public bool TryDamage(int amount)
+    /// <summary>Returns false if the hit was ignored (invulnerable, dodging, i-frames, dead, or game over).
+    /// groundOnly: a ground attack (the boss slam) that misses while the player is airborne in a jump.</summary>
+    public bool TryDamage(int amount, bool groundOnly = false)
     {
-        if (Invulnerable || IsDead || Time.time < invulnUntil) return false;
+        if (groundOnly && controller != null && controller.IsAirborne) return false;
+        if (Invulnerable || AdminCheats.GodMode || IsDead || Time.time < invulnUntil) return false;
         if (controller != null && (controller.IsDodging || controller.IsInvulnerable)) return false;
         if (GameManager.Instance != null && GameManager.Instance.State != GameState.Playing) return false;
 
@@ -50,10 +52,20 @@ public class PlayerHealth : MonoBehaviour
             var rb = GetComponent<Rigidbody2D>();
             if (rb != null) rb.linearVelocity = Vector2.zero;
             foreach (var r in blinkRenderers) if (r != null) r.enabled = true;
-            transform.localScale = new Vector3(1.2f, 0.4f, 1f); // squashed "fallen" placeholder
+            if (GetComponent<PlayerAnimator>() == null) transform.localScale = new Vector3(1.2f, 0.4f, 1f); // squashed "fallen" placeholder; PlayerAnimator shows the sprite death pose
             OnDied?.Invoke();
         }
         return true;
+    }
+
+    /// <summary>Restores HP (clamped to max). Returns the HP actually restored: 0 when dead or already full.</summary>
+    public int Heal(int amount)
+    {
+        if (IsDead || amount <= 0 || Current >= max) return 0;
+        int before = Current;
+        Current = Mathf.Min(max, Current + amount);
+        OnChanged?.Invoke(Current, max);
+        return Current - before;
     }
 
     void Update()

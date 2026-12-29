@@ -50,10 +50,14 @@ public class TrainingDummy : MonoBehaviour, IStrikeTarget, IFocusTarget
     float flashLeft; // unscaled, so the flash ends during hit-stop
     bool hitPlaying;
     int hitFrame;
+    Paralyzable paralysis;
 
     void Awake()
     {
         if (weakPoints == null) weakPoints = GetComponent<BossWeakPoints>();
+        // Electrified paralysis is visual only on the dummy (tint, EMP field, sparks); refused while broken.
+        paralysis = GetComponent<Paralyzable>();
+        if (paralysis != null) paralysis.canParalyze = () => !IsBroken;
         if (body != null)
         {
             if (animator == null) animator = body.GetComponent<Animator>();
@@ -93,6 +97,7 @@ public class TrainingDummy : MonoBehaviour, IStrikeTarget, IFocusTarget
         IsBroken = true;
         hitPlaying = false;
         if (weakPoints != null) weakPoints.HideAll();
+        if (paralysis != null) paralysis.Clear();
         Play(HBreaking); // non-looping clip: the Animator holds the last frame
         yield return new WaitForSeconds(ClipLength("Breaking", 0.75f) + rebuildDelay);
         Play(HIdle);

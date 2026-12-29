@@ -12,7 +12,9 @@ using static SceneBuilderCommon;
 /// Tools > Build Village: (re)builds Assets/Scenes/Village.unity, the "Village of Ashvale" hub: plaza, paths,
 /// Village Head house, Blacksmith, Shop, fenced Dojo with the training dummy and damage readout, eleven villager homes
 /// (five Riverside houses on the north lanes), small huts, pond with a pier and boats, stream and bridge, trees, rocks,
-/// ten NPCs and the waystone to the Scarlet Arena. Riverside (sheet-2) sprites come from VillageArt2Setup ("R_" names). Buildings and props use the sprites sliced by
+/// ten NPCs and the waystones to the Scarlet Arena and Sakura Falls. Riverside (sheet-2) sprites come from VillageArt2Setup ("R_" names); the
+/// ground tiles, trees and wild nature (bushes, rocks, mushrooms, logs, tufts, cattails) come from the 16 px forest pack via
+/// ForestArtSetup ("F_" names, PPU 16, scale 1). Buildings and props use the sprites sliced by
 /// VillageArtSetup (Southeast Asian village sheet, PPU 60); each building's collider and shadow caster follow the
 /// measured stilt/base span of its art (sheet x pixels), with the pivot at the ground contact so Y-sorting works.
 /// Registers the scene at Build Settings index 0.
@@ -27,12 +29,14 @@ public static class VillageBuilder
     static readonly Vector2 PondSize = new Vector2(12f, 6f);
     static readonly Vector2 PortalPos = new Vector2(0f, -17.5f);
     static readonly Vector2 FromArenaPos = new Vector2(0f, -15.5f);
+    static readonly Vector2 SakuraPortalPos = new Vector2(-4.5f, -17.8f);
+    static readonly Vector2 FromSakuraPos = new Vector2(-4.5f, -15.9f);
     static readonly Vector2 DefaultSpawnPos = new Vector2(0f, -3f);
     static readonly Vector2 DummyPos = new Vector2(-16f, -13.5f);
     static readonly Vector2 BoardPos = new Vector2(-12.2f, -13.5f);
     static readonly Vector2 FieldPos = new Vector2(21f, 12.5f);  // soil cells x 18..24, y 11..14
     static readonly Vector2 FieldSize = new Vector2(6f, 3f);
-    const int StreamI = 25;                                       // stream cells i 25 (Shore_W) / 26 (Water) / 27 (Shore_E)
+    const int StreamI = 25;                                       // stream cells i 25 (W rim) / 26 (water) / 27 (E rim)
     static readonly Vector2 DojoGatePos = new Vector2(-12.1f, -8f);
     static readonly Vector2 TomoHome = new Vector2(-6f, -4.5f);
     const float FenceScale = 0.6f;
@@ -92,6 +96,8 @@ public static class VillageBuilder
     // Exclusion zones for the scattered trees and rocks.
     static readonly List<Rect> blockedRects = new List<Rect>();
     static readonly List<Vector3> blockedCircles = new List<Vector3>(); // x, y, radius
+    // Building sprite rects and the pond: a broadleaf whose canopy would overlap one becomes a conifer.
+    static readonly List<Rect> canopyAvoid = new List<Rect>();
 
     [MenuItem("Tools/Build Village")]
     public static void Build()
@@ -102,9 +108,11 @@ public static class VillageBuilder
         Init();
         artSprites = VillageArtSetup.EnsureAll();
         foreach (var kv in VillageArt2Setup.EnsureAll()) artSprites[kv.Key] = kv.Value; // sheet-2 names all start with "R_"
+        foreach (var kv in ForestArtSetup.EnsureAll()) artSprites[kv.Key] = kv.Value;   // forest pack names all start with "F_"
         var art = DummySpriteSetup.EnsureAll();
         blockedRects.Clear();
         blockedCircles.Clear();
+        canopyAvoid.Clear();
         homeCount = 0;
 
         var camBounds = new Rect(-31f, -21f, 62f, 43f);
@@ -139,8 +147,11 @@ public static class VillageBuilder
 
         BuildPortal(null, PortalPos, "BossArena", "FromVillage", "TO SCARLET ARENA",
             lightCastsShadows: true, lightIntensity: 1.0f, lightRadius: 4.5f);
+        BuildPortal(null, SakuraPortalPos, "SakuraFalls", "FromVillage", "TO SAKURA FALLS",
+            lightCastsShadows: false, lightIntensity: 0.9f, lightRadius: 4f);
         var spawns = new GameObject("SpawnPoints").transform;
         AddSpawn(spawns, "FromArena", FromArenaPos);
+        AddSpawn(spawns, "FromSakura", FromSakuraPos);
         AddSpawn(spawns, SpawnPoint.DefaultId, DefaultSpawnPos);
 
         // Trees and rocks last, so every zone above is already registered as blocked.
@@ -158,6 +169,8 @@ public static class VillageBuilder
         setup.entry.banner = hud.banner;
 
         var lighting = FinishLighting(setup, 0.65f, new Color(1f, 0.84f, 0.72f));
+        AmbientArtSetup.AddRain(setup, lighting, true); // rain on by default in the Village only (SceneLighting.SetRain)
+        AmbientArtSetup.RegisterCaustics(lighting); // pond + stream caustics, on by default (SceneLighting.SetCaustics)
         foreach (var tex in sheetPixels.Values) if (tex != null) Object.DestroyImmediate(tex);
         sheetPixels.Clear();
 
@@ -169,7 +182,7 @@ public static class VillageBuilder
         AssetDatabase.SaveAssets();
         Debug.Log("[VillageBuilder] Built " + ScenePath + " (Build Settings index 0). lights=" + lighting.lights.Length
             + " shadowLights=" + lighting.shadowLights.Length + " casters=" + casterCount + " homes=" + homeCount + " npcs=" + npcs
-            + " artSprites=" + artSprites.Count);
+            + " portals=2 artSprites=" + artSprites.Count);
     }
 
     // ---------------- ground ----------------
@@ -202,6 +215,7 @@ public static class VillageBuilder
         PaintCells(GroundI0, GroundI0 + GroundW - 1, GroundJ0, GroundJ0 + GroundH - 1, GroundKind.Grass);
         PaintRect(new Rect(FieldPos - FieldSize * 0.5f, FieldSize), GroundKind.Soil);
         PaintRect(DojoYard, GroundKind.Sand);
+        PaintCells(21, 23, -13, -12, GroundKind.Sand); // bare patch in front of the net-mender's gazebo
 
         // The border keeps the old hedge colliders, now invisible (the visible border is dressing).
         var hedges = new GameObject("Hedges").transform;
@@ -251,9 +265,8 @@ public static class VillageBuilder
     }
 
     /// <summary>Resolves the painted grid into tiles and builds Village/GroundGrid/GroundTiles: one lit Tilemap on the
-    /// Ground sorting layer (receives the footprint shadows), no collider. Grass/Sand/Soil pick a variant (and Grass A/B)
-    /// by a cell hash; Dirt/Cobble pick the mask tile whose bits mark Grass/Soil neighbours (soft band on that side);
-    /// pond ring and stream banks take shore tiles by position; all water uses T_Water_0 (the shores blend into it).</summary>
+    /// Ground sorting layer (receives the footprint shadows), no collider. Tiles are the 16 px forest-pack tiles
+    /// (ForestArtSetup, PPU 16 = one tile per cell), chosen by GroundTileName.</summary>
     static void BuildGroundTiles(Transform world)
     {
         var grid = new GameObject("GroundGrid").AddComponent<Grid>();
@@ -274,45 +287,73 @@ public static class VillageBuilder
             for (int x = 0; x < GroundW; x++)
             {
                 string name = GroundTileName(GroundI0 + x, GroundJ0 + y);
-                if (!VillageArt2Setup.Tiles.TryGetValue(name, out var tile) || tile == null) { missing++; continue; }
+                if (!ForestArtSetup.Tiles.TryGetValue(name, out var tile) || tile == null) { missing++; continue; }
                 tiles[y * GroundW + x] = tile;
             }
-        if (missing > 0) Debug.LogWarning("[VillageBuilder] " + missing + " ground tiles missing from " + VillageArt2Setup.TileDir);
+        if (missing > 0) Debug.LogWarning("[VillageBuilder] " + missing + " ground tiles missing from " + ForestArtSetup.TileDir);
         tilemap.SetTilesBlock(new BoundsInt(GroundI0, GroundJ0, 0, GroundW, GroundH, 1), tiles);
     }
 
     static GroundKind GroundAt(int i, int j, GroundKind outside)
         => InGround(i, j) ? groundCells[i - GroundI0, j - GroundJ0] : outside;
 
+    /// <summary>Bare-ground kinds: grass next to them takes a ragged edge piece, shores next to them a dirt fringe.</summary>
+    static bool IsDirt(GroundKind k) => k == GroundKind.Dirt || k == GroundKind.Cobble || k == GroundKind.Sand || k == GroundKind.Soil;
+
+    // Fixed lily cells in the pond and the stream (all clear of the boats and the pier).
+    static readonly Dictionary<Vector2Int, string> LilyCells = new Dictionary<Vector2Int, string>
+    {
+        { new Vector2Int(18, -11), "F_Water_Lily" }, { new Vector2Int(9, -14), "F_Water_Lily" },
+        { new Vector2Int(17, -14), "F_Water_LilyFlower" }, { new Vector2Int(15, -14), "F_Water_LilyFlower" },
+        { new Vector2Int(26, 10), "F_Water_Lily" }, { new Vector2Int(26, -12), "F_Water_LilyFlower" },
+    };
+
+    /// <summary>Forest-pack tile for cell (i, j). Grass: corner mask (NW=1, NE=2, SW=4, SE=8), a corner is bare when any
+    /// of the three other cells touching it is a dirt kind; mask 0 sometimes takes a detail fill, mask 15 is plain dirt.
+    /// Dirt kinds: dirt fill with stony/cracked variants by a cell hash (plaza stonier, field cracked). Water: rock-rim
+    /// shore pieces by position (dirt fringe where the rim faces a dirt kind), ripple variants and fixed lily cells.</summary>
     static string GroundTileName(int i, int j)
     {
         var k = GroundAt(i, j, GroundKind.Grass);
         int h = ((i * 73856093) ^ (j * 19349663)) & int.MaxValue;
-        int v = h / 10 % 4;
+        bool D(int di, int dj) => IsDirt(GroundAt(i + di, j + dj, GroundKind.Grass));
         switch (k)
         {
-            case GroundKind.Soil: return "T_Soil_" + v;
-            case GroundKind.Sand: return "T_Sand_" + v;
             case GroundKind.Dirt:
+            case GroundKind.Sand:
+                return "F_Dirt_" + (h % 100 < 10 ? 1 + (h / 100) % 5 : 0);
             case GroundKind.Cobble:
-            {
-                bool Soft(int di, int dj) { var n = GroundAt(i + di, j + dj, k); return n == GroundKind.Grass || n == GroundKind.Soil; }
-                int mask = (Soft(0, 1) ? VillageArt2Setup.MaskN : 0) | (Soft(1, 0) ? VillageArt2Setup.MaskE : 0)
-                    | (Soft(0, -1) ? VillageArt2Setup.MaskS : 0) | (Soft(-1, 0) ? VillageArt2Setup.MaskW : 0);
-                return (k == GroundKind.Dirt ? "T_Dirt_m" : "T_Cobble_m") + mask.ToString("00");
-            }
+                return "F_Dirt_" + (h % 100 < 45 ? 1 + (h / 100) % 3 : 0);
+            case GroundKind.Soil:
+                return "F_Dirt_" + (h % 100 < 60 ? 4 + (h / 100) % 2 : 0);
             case GroundKind.Pond:
-            {
-                var r = new Rect(PondPos - PondSize * 0.5f, PondSize);
-                bool w = i == Mathf.RoundToInt(r.xMin), e = i == Mathf.RoundToInt(r.xMax) - 1;
-                bool s = j == Mathf.RoundToInt(r.yMin), n = j == Mathf.RoundToInt(r.yMax) - 1;
-                return n && e ? "T_Corner_NE" : s && e ? "T_Corner_SE" : s && w ? "T_Corner_SW" : n && w ? "T_Corner_NW"
-                    : n ? "T_Shore_N" : e ? "T_Shore_E" : s ? "T_Shore_S" : w ? "T_Shore_W" : "T_Water_0";
-            }
             case GroundKind.Stream:
-                return i == StreamI ? "T_Shore_W" : i == StreamI + 2 ? "T_Shore_E" : "T_Water_0";
+            {
+                bool w, e, n = false, s = false;
+                if (k == GroundKind.Pond)
+                {
+                    var r = new Rect(PondPos - PondSize * 0.5f, PondSize);
+                    w = i == Mathf.RoundToInt(r.xMin); e = i == Mathf.RoundToInt(r.xMax) - 1;
+                    s = j == Mathf.RoundToInt(r.yMin); n = j == Mathf.RoundToInt(r.yMax) - 1;
+                }
+                else { w = i == StreamI; e = i == StreamI + 2; }
+                if (!(w || e || n || s))
+                {
+                    if (LilyCells.TryGetValue(new Vector2Int(i, j), out var lily)) return lily;
+                    return "F_Water_" + (h % 100 < 15 ? 1 + (h / 100) % 4 : 0);
+                }
+                string dir = (n ? "N" : s ? "S" : "") + (w ? "W" : e ? "E" : "");
+                bool dirtOut = (n && D(0, 1)) || (s && D(0, -1)) || (w && D(-1, 0)) || (e && D(1, 0));
+                return (dirtOut ? "F_ShoreD_" : "F_ShoreG_") + dir;
+            }
             default:
-                return (h % 10 < 7 ? "T_GrassA_" : "T_GrassB_") + v;
+            {
+                int mask = (D(-1, 0) || D(-1, 1) || D(0, 1) ? 1 : 0) | (D(1, 0) || D(1, 1) || D(0, 1) ? 2 : 0)
+                    | (D(-1, 0) || D(-1, -1) || D(0, -1) ? 4 : 0) | (D(1, 0) || D(1, -1) || D(0, -1) ? 8 : 0);
+                if (mask == 15) return "F_Dirt_0";
+                if (mask == 0 && h % 100 < 12) return "F_Grass_Det" + (char)('A' + (h / 100) % 3);
+                return "F_Grass_c" + mask.ToString("00");
+            }
         }
     }
 
@@ -400,11 +441,14 @@ public static class VillageBuilder
         WaterBox(col, PondPos, 8.45f, 12.95f, -14.55f, -9.45f);  // West
         WaterBox(col, PondPos, 14.05f, 19.55f, -14.55f, -9.45f); // East
         WaterBox(col, PondPos, 12.95f, 14.05f, -14.55f, -12.6f); // South, below the pier head
+        WaterCaustics(root, Rect.MinMaxRect(8.45f, -14.55f, 19.55f, -9.45f), Rect.MinMaxRect(8.45f, -14.55f, 12.95f, -9.45f),
+            Rect.MinMaxRect(14.05f, -14.55f, 19.55f, -9.45f), Rect.MinMaxRect(12.95f, -14.55f, 14.05f, -12.6f));
         blockedRects.Add(Inflate(rect, 1f));
+        canopyAvoid.Add(rect);
         // Tree canopies are ~3 u tall, so keep trees further back from the south shore where they would cover the water.
         blockedRects.Add(new Rect(rect.xMin, rect.yMin - 3f, rect.width, 3f));
 
-        // Reed tufts on the shore ring just outside the water boxes, clear of the pier notch and the pond path
+        // Cattails on the shore ring just outside the water boxes, clear of the pier notch and the pond path
         // (Y-sorted, no colliders).
         Vector2[] reeds =
         {
@@ -416,7 +460,7 @@ public static class VillageBuilder
         for (int i = 0; i < reeds.Length; i++)
         {
             var reed = Prop(root, "Reeds", reeds[i] - PondPos);
-            ArtSprite(reed, i % 2 == 0 ? "Grass_TuftA" : "Grass_TuftB", Vector2.zero, 0.45f, i % 3 == 0);
+            ArtSprite(reed, i % 2 == 0 ? "F_Cattail_A" : "F_Cattail_B", Vector2.zero, 1f, i % 3 == 0);
         }
 
         // Walkable pier in the notch (Ground layer, no colliders): the walkway's planks (sheet px 656..712, centre 684)
@@ -428,17 +472,39 @@ public static class VillageBuilder
         // Head base 0.2 u above the notch end so it meets the walkway's bottom posts; drawn over the walkway.
         ArtGround(pier, "R_Dock_Head", new Vector2(13.5f, -12.4f) - PondPos, 1f, -54);
 
-        // Moored boats inside the water boxes (Y-sorted, no colliders), lily decals on the water and two lotus plants.
+        // Moored boats inside the water boxes (Y-sorted, no colliders); the lilies are water tiles (LilyCells).
         var boats = new GameObject("Boats").transform;
         boats.SetParent(root, false);
         ArtSprite(Prop(boats, "Boat_West", new Vector2(11.0f, -11.2f) - PondPos), "R_Boat_Long", Vector2.zero);
         ArtSprite(Prop(boats, "Boat_East", new Vector2(16.2f, -12.0f) - PondPos), "R_Boat_Covered", Vector2.zero);
         ArtSprite(Prop(boats, "Boat_SouthWest", new Vector2(11.0f, -13.6f) - PondPos), "R_Boat_Small", Vector2.zero, 1f, true);
-        Vector2[] lilies = { new Vector2(18.6f, -10.3f), new Vector2(18.2f, -13.9f), new Vector2(9.3f, -14.1f), new Vector2(15.4f, -14.0f) };
-        for (int i = 0; i < lilies.Length; i++)
-            ArtGround(root, i % 2 == 0 ? "R_LilyPads" : "R_Lily_Flowers", lilies[i] - PondPos, 0.8f, -60);
-        foreach (var p in new[] { new Vector2(18.9f, -12.4f), new Vector2(9.1f, -12.5f) })
-            ArtSprite(Prop(root, "Lotus", p - PondPos), "R_Lotus_Plant", Vector2.zero, 0.6f, p.x < 14f);
+    }
+
+    /// <summary>Alpha of the additive pond / stream caustics.</summary>
+    const float VillageCausticsAlpha = 0.2f;
+
+    /// <summary>Visual only: the ambient caustics tiled over area and clipped to the water rects (one square SpriteMask
+    /// per rect, the same rects as the water colliders, so the shore band and the pier notch stay clear). Ground order -90:
+    /// over the water tiles (-100), under the pier / bridge (-55). No colliders.</summary>
+    static void WaterCaustics(Transform parent, Rect area, params Rect[] water)
+    {
+        var root = new GameObject("Caustics").transform;
+        root.SetParent(parent, false);
+        Vector2 unit = sqr.bounds.size;
+        foreach (var w in water)
+        {
+            var m = new GameObject("Mask");
+            m.transform.SetParent(root, false);
+            m.transform.position = w.center;
+            m.transform.localScale = new Vector3(w.width / unit.x, w.height / unit.y, 1f);
+            var sm = m.AddComponent<SpriteMask>();
+            sm.sprite = sqr;
+            sm.isCustomRangeActive = true; // only the caustics (Ground -90)
+            sm.backSortingLayerID = sm.frontSortingLayerID = GroundLayerId;
+            sm.backSortingOrder = -91;
+            sm.frontSortingOrder = -90;
+        }
+        AmbientArtSetup.AddCaustics(root, "Tiles", area, VillageCausticsAlpha, -90);
     }
 
     /// <summary>BoxCollider2D on parent covering the world rect x0..x1, y0..y1 (parent sits at origin).</summary>
@@ -460,10 +526,16 @@ public static class VillageBuilder
         col.SetParent(root, false);
         WaterBox(col, Vector2.zero, 25.45f, 27.55f, 0.3f, 22f);    // North
         WaterBox(col, Vector2.zero, 25.45f, 27.55f, -22f, -0.95f); // South
+        WaterCaustics(root, Rect.MinMaxRect(25.45f, -22f, 27.55f, 22f), Rect.MinMaxRect(25.45f, 0.3f, 27.55f, 22f),
+            Rect.MinMaxRect(25.45f, -22f, 27.55f, -0.95f));
         blockedRects.Add(Rect.MinMaxRect(24f, -21f, 29f, 21f));
         var bridge = ArtGround(root, "R_Bridge", new Vector2(26.5f, -1.0f), 1.25f, -55);
         bridge.gameObject.name = "Bridge";
         LampPost(root, "LampPost_Bridge", new Vector2(23.8f, 1.8f), false); // light "Light_Bridge"
+        // Cattails on both banks (Y-sorted, no colliders), clear of the bridge, its lamp and the east watchtower.
+        Vector2[] cattails = { new Vector2(24.7f, 6f), new Vector2(24.7f, 12f), new Vector2(24.7f, -7f), new Vector2(24.7f, -14f), new Vector2(28.3f, 9f), new Vector2(28.3f, -11f) };
+        for (int i = 0; i < cattails.Length; i++)
+            ArtSprite(Prop(root, "Cattails", cattails[i]), i % 2 == 0 ? "F_Cattail_A" : "F_Cattail_B", Vector2.zero, 1f, i % 3 == 1);
     }
 
     // ---------------- buildings ----------------
@@ -493,6 +565,7 @@ public static class VillageBuilder
             sign.transform.parent.gameObject.name = "Sign";
         }
         blockedRects.Add(Inflate(new Rect(basePos.x - size.x * 0.5f, basePos.y, size.x, size.y), 1f));
+        canopyAvoid.Add(new Rect(basePos.x - size.x * 0.5f, basePos.y, size.x, size.y));
         if (Openings.TryGetValue(a.sprite, out var openings))
             foreach (var o in openings) DoorBacking(t, a.sprite, new RectInt(o[0], o[1], o[2] - o[0] + 1, o[3] - o[1] + 1), flip);
         return t;
@@ -723,6 +796,8 @@ public static class VillageBuilder
         var tower = Decor(root, "Watchtower", new Vector2(6.5f, -16.2f));
         BoxCol(tower, new Vector2(2.2f, 0.6f));
         FootprintCaster(tower, new Vector2(0f, 0.3f), new Vector2(2.2f, 0.6f), false);
+        var towerArt = tower.GetComponentInChildren<SpriteRenderer>().bounds; // keep broadleaf canopies off the lookout
+        canopyAvoid.Add(Rect.MinMaxRect(towerArt.min.x, towerArt.min.y, towerArt.max.x, towerArt.max.y));
 
         // Waterfront east of the pond (by the net-mender's gazebo) and the hanging net on the west shore.
         var rack = Decor(root, "R_Rack_FishLong", new Vector2(22.6f, -15.2f));
@@ -731,8 +806,7 @@ public static class VillageBuilder
         BoxCol(Decor(root, "R_Net_Big", new Vector2(22.6f, -18.2f)), new Vector2(2.0f, 0.3f));
         // (plan 3.0, -11.2 overlaps LampPost_PathSouth's sprite; moved east, still south of the pond path)
         BoxCol(Decor(root, "R_Net_Hanging", new Vector2(4.4f, -11.4f)), new Vector2(1.0f, 0.3f));
-        var sand = ArtGround(root, "R_Ground_Sand", new Vector2(22.6f, -12.6f), 1f, -70);
-        sand.gameObject.name = "GazeboSand";
+        // (the bare patch in front of the gazebo is painted as ground cells in BuildGround)
 
         // North lanes: banner pole beside Home_N1, pot and barrel beside the Home_N1 / Home_N4 stairs (off the lane),
         // six short garden fences between the houses (decor, no colliders).
@@ -761,12 +835,12 @@ public static class VillageBuilder
         WallRow(root, 20.0f, 28.2f, 30.6f, ref k);
         WallRow(root, -20.6f, -30.6f, 24.8f, ref k);
         WallRow(root, -20.6f, 28.2f, 30.6f, ref k);
-        string[] bushes = { "R_Bush_Round", "R_Bush_A", "R_Bush_B", "R_Hedge_Flower" };
+        string[] bushes = { "F_Bush_Big", "F_Bush_BigBare" };
         int b = 0;
         for (float y = -19.0f; y <= 19.0f; y += 1.8f)
         {
             Decor(root, bushes[b % bushes.Length], new Vector2(-30.5f, y), 1f, b % 2 == 1);
-            Decor(root, bushes[(b + 2) % bushes.Length], new Vector2(30.5f, y), 1f, b % 2 == 0);
+            Decor(root, bushes[(b + 1) % bushes.Length], new Vector2(30.5f, y), 1f, b % 2 == 0);
             b++;
         }
     }
@@ -892,7 +966,7 @@ public static class VillageBuilder
         {
             "Welcome to the dojo. Before you face the Warden, you must learn to see.",
             "Hold Shift to Focus. Stay near your target and watch; the marks above it fill as you study it.",
-            "When the Focus meter fills, weak points glow. Press J to Strike one: a clean hit deals 15 damage.",
+            "When the Focus meter fills, weak points glow. Left-click to Strike one: a clean hit deals 15 damage.",
             "Strikes anywhere else barely scratch. Practice on the dummy: it breaks at 100 damage and rebuilds itself.",
         });
 
@@ -1078,6 +1152,12 @@ public static class VillageBuilder
         dummy.weakPoints = weak;
         dummy.marks = marks;
         dummy.hurtbox = hurt;
+        // Electrified paralysis visuals when struck in the ultimate form (runtime-built).
+        var para = t.gameObject.AddComponent<Paralyzable>();
+        para.vfx = LightningVfxSetup.EnsureAll(); para.body = body;
+        para.fieldScale = 0.75f; // EMP ring 2.25 x 1.5 u under the dummy
+        para.sparkAreaCenter = new Vector2(0f, 0.75f); para.sparkAreaSize = new Vector2(0.8f, 1.3f);
+        para.labelHeight = 2.4f; para.lightRadius = 2f; para.lightHeight = 0.8f;
         return dummy;
     }
 
@@ -1115,6 +1195,8 @@ public static class VillageBuilder
         // Portal surroundings and spawn points stay clear.
         blockedCircles.Add(new Vector3(PortalPos.x, PortalPos.y, 3f));
         blockedCircles.Add(new Vector3(FromArenaPos.x, FromArenaPos.y, 2f));
+        blockedCircles.Add(new Vector3(SakuraPortalPos.x, SakuraPortalPos.y, 3f));
+        blockedCircles.Add(new Vector3(FromSakuraPos.x, FromSakuraPos.y, 2f));
         blockedCircles.Add(new Vector3(DefaultSpawnPos.x, DefaultSpawnPos.y, 2f));
         blockedCircles.Add(new Vector3(BoardPos.x, BoardPos.y, 2f));
 
@@ -1130,12 +1212,18 @@ public static class VillageBuilder
         {
             var p = RandomPoint(rng, -18.5f, 17.5f);
             if (IsBlocked(p) || TooClose(placed, p, 2.6f)) continue;
+            if (CanopyOverWater(p))
+            {
+                // Skip the spot but make the draws Tree() would have made, so the other trees keep their seeded spots.
+                rng.NextDouble(); scaleRng.NextDouble(); scaleRng.NextDouble();
+                continue;
+            }
             placed.Add(p);
             Tree(root, p, rng, scaleRng);
             trees++;
         }
 
-        string[] rockSprites = { "Rocks_ShrubA", "Rocks_ShrubB", "Bush_Rocks", "R_Boulders" };
+        string[] rockSprites = { "F_RockCluster_A", "F_Rock_A", "F_RockCluster_B", "F_Rock_B", "F_RockCluster_C", "F_Rock_C" };
         int rocks = 0;
         for (int attempt = 0; attempt < 4000 && rocks < RockTarget; attempt++)
         {
@@ -1143,19 +1231,19 @@ public static class VillageBuilder
             if (IsBlocked(p) || TooClose(placed, p, 1.6f)) continue;
             placed.Add(p);
             var r = Prop(root, "Rock", p);
-            float s = 0.8f + (float)rng.NextDouble() * 0.4f;
-            float scale = 0.45f + (s - 0.8f) / 0.4f * 0.15f; // 0.45 .. 0.6
-            float k = scale / 0.5f;
-            DropShadow(r, new Vector2(1.15f, 0.4f) * k);
-            FootprintCaster(r, new Vector2(0f, 0.15f * k), new Vector2(0.8f, 0.4f) * k, true);
-            ArtSprite(r, rockSprites[rocks % rockSprites.Length], Vector2.zero, scale, rocks % 2 == 1);
+            rng.NextDouble(); // old size draw, kept so the later position draws do not move
+            string sprite = rockSprites[rocks % rockSprites.Length];
+            bool cluster = sprite.StartsWith("F_RockCluster", System.StringComparison.Ordinal);
+            DropShadow(r, cluster ? new Vector2(1.5f, 0.45f) : new Vector2(0.9f, 0.3f));
+            FootprintCaster(r, new Vector2(0f, cluster ? 0.25f : 0.18f), cluster ? new Vector2(1.3f, 0.5f) : new Vector2(0.8f, 0.35f), true);
+            ArtSprite(r, sprite, Vector2.zero, 1f, rocks % 2 == 1);
             var c = r.gameObject.AddComponent<CircleCollider2D>();
-            c.radius = 0.4f * k;
-            c.offset = new Vector2(0f, 0.2f * k);
+            c.radius = cluster ? 0.55f : 0.35f;
+            c.offset = new Vector2(0f, cluster ? 0.3f : 0.2f);
             rocks++;
         }
-        // Grass tufts (decor, no colliders) on their own random stream.
-        string[] tuftSprites = { "Grass_TuftA", "Grass_TuftB", "Grass_Rock" };
+        // Grass tufts, mushrooms and pebbles (decor, no colliders) on their own random stream.
+        string[] tuftSprites = { "F_Tuft_A", "F_Mush_Pair", "F_Tuft_B", "F_Mush_Big", "F_Pebbles", "F_Mush_Tiny", "F_Mush_Pair2", "F_Mush_Big2" };
         var trng = new System.Random(4321);
         int tufts = 0;
         for (int attempt = 0; attempt < 4000 && tufts < TuftTarget; attempt++)
@@ -1164,12 +1252,12 @@ public static class VillageBuilder
             if (IsBlocked(p) || TooClose(placed, p, 1.2f)) continue;
             placed.Add(p);
             var g = Prop(root, "Tuft", p);
-            ArtSprite(g, tuftSprites[tufts % tuftSprites.Length], Vector2.zero, 0.45f, tufts % 2 == 1);
+            ArtSprite(g, tuftSprites[tufts % tuftSprites.Length], Vector2.zero, 1f, tufts % 2 == 1);
             tufts++;
         }
 
-        // Riverside bushes and ferns (decor with a small drop shadow, no colliders) on their own random stream.
-        string[] bushSprites = { "R_Bush_Round", "R_Bush_A", "R_Fern_Small", "R_Bush_B", "R_Bush_C", "R_Bush_Flower" };
+        // Forest bushes and shrubs (decor with a small drop shadow, no colliders) on their own random stream.
+        string[] bushSprites = { "F_Bush_Big", "F_Shrub", "F_Bush_BigBare", "F_Shrub_Bare" };
         var brng = new System.Random(5678);
         int bushes = 0;
         for (int attempt = 0; attempt < 4000 && bushes < BushTarget; attempt++)
@@ -1178,52 +1266,78 @@ public static class VillageBuilder
             if (IsBlocked(p) || TooClose(placed, p, 1.4f)) continue;
             placed.Add(p);
             var g = Prop(root, "Bush", p);
-            var sr = ArtSprite(g, bushSprites[bushes % bushSprites.Length], Vector2.zero, 0.7f, bushes % 2 == 1);
-            float w = sr.sprite != null ? sr.sprite.bounds.size.x * 0.7f : 0.8f;
-            DropShadow(g, new Vector2(w * 0.9f, 0.3f));
+            var sr = ArtSprite(g, bushSprites[bushes % bushSprites.Length], Vector2.zero, 1f, bushes % 2 == 1);
+            float w = sr.sprite != null ? sr.sprite.bounds.size.x : 1f;
+            DropShadow(g, new Vector2(w * 0.9f, 0.35f));
             bushes++;
         }
-        if (trees < TreeTarget || rocks < RockTarget || tufts < TuftTarget || bushes < BushTarget)
-            Debug.LogWarning("[VillageBuilder] Placed only " + trees + " trees, " + rocks + " rocks, " + tufts + " tufts and " + bushes + " bushes.");
+
+        // Fallen logs (solid, with a footprint caster) on their own stream, placed last so nothing above moves.
+        const int LogTarget = 3;
+        string[] logSprites = { "F_Log_Moss", "F_Log_Bare", "F_Log_Moss" };
+        var lrng = new System.Random(2468);
+        int logs = 0;
+        for (int attempt = 0; attempt < 4000 && logs < LogTarget; attempt++)
+        {
+            var p = RandomPoint(lrng, -19f, 19f);
+            if (IsBlocked(p) || TooClose(placed, p, 2.0f)) continue;
+            placed.Add(p);
+            var g = Prop(root, "Log", p);
+            DropShadow(g, new Vector2(2.4f, 0.5f));
+            FootprintCaster(g, new Vector2(0f, 0.2f), new Vector2(1.8f, 0.4f), false);
+            ArtSprite(g, logSprites[logs], Vector2.zero, 1f, logs % 2 == 1);
+            BoxCol(g, new Vector2(1.8f, 0.4f));
+            logs++;
+        }
+        if (trees < TreeTarget || rocks < RockTarget || tufts < TuftTarget || bushes < BushTarget || logs < LogTarget)
+            Debug.LogWarning("[VillageBuilder] Placed only " + trees + " trees, " + rocks + " rocks, " + tufts + " tufts, " + bushes
+                + " bushes and " + logs + " logs.");
     }
 
-    // Tree kinds: sprite, trunk x (sheet px, measured), base scale (+0..0.2 random).
-    static readonly (string sprite, float trunkPx, float scale)[] TreeKinds =
+    /// <summary>True if even a conifer canopy (~2.4 x 3.8 u above the trunk) at p would cover the pond or the stream.</summary>
+    static bool CanopyOverWater(Vector2 p)
     {
-        ("Tree_Palm", 787f, 1.3f), ("Tree_Leafy", 937f, 1.3f),
-        ("R_Tree_Grove", 90f, 1.0f), ("R_Palm", 1321f, 1.3f), ("R_Tree_Small", 1406f, 1.3f),
-    };
+        var canopy = new Rect(p.x - 1.2f, p.y + 0.8f, 2.4f, 3.8f);
+        return canopy.Overlaps(new Rect(PondPos - PondSize * 0.5f, PondSize)) || canopy.Overlaps(Rect.MinMaxRect(StreamI, GroundJ0, StreamI + 3, GroundJ0 + GroundH));
+    }
 
-    /// <summary>Tree sprite of one of five kinds (the old canopy draw picks the kind) with its trunk on the root,
-    /// trunk collider and caster.</summary>
+    // Forest-pack trees (PPU 16, scale 1, pivot = trunk base): 0/1 broadleaf (full/bare), 2/3 conifer (full/bare).
+    static readonly string[] TreeKinds = { "F_Tree_Broadleaf", "F_Tree_BroadleafBare", "F_Tree_Conifer", "F_Tree_ConiferBare" };
+
+    /// <summary>Forest tree (the old canopy draw picks the kind) with its trunk base on the root, trunk collider and
+    /// footprint caster. A broadleaf whose ~4.4 x 5.3 u canopy would cover a building or the pond becomes a conifer.</summary>
     static void Tree(Transform parent, Vector2 p, System.Random rng, System.Random scaleRng)
     {
         var t = Prop(parent, "Tree", p);
-        var kind = TreeKinds[Mathf.Min(TreeKinds.Length - 1, (int)(rng.NextDouble() * TreeKinds.Length))];
-        string s = kind.sprite;
-        float scale = kind.scale + 0.2f * (float)scaleRng.NextDouble();
+        int kind = Mathf.Min(TreeKinds.Length - 1, (int)(rng.NextDouble() * TreeKinds.Length));
+        scaleRng.NextDouble(); // old scale draw, kept so the flip draws stay in order
         bool flip = scaleRng.NextDouble() < 0.5;
-        float trunk = LocalX(s, kind.trunkPx, flip, scale);
-        DropShadow(t, new Vector2(2.4f, 0.8f));
-        FootprintCaster(t, new Vector2(0f, 0.15f), new Vector2(0.5f, 0.25f), true);
-        ArtSprite(t, s, new Vector2(-trunk, 0f), scale, flip);
+        if (kind < 2)
+        {
+            var canopy = new Rect(p.x - 2.2f, p.y + 0.8f, 4.4f, 5.3f);
+            foreach (var r in canopyAvoid) if (r.Overlaps(canopy)) { kind += 2; break; }
+        }
+        bool broad = kind < 2;
+        DropShadow(t, broad ? new Vector2(3.4f, 1.0f) : new Vector2(2.0f, 0.7f));
+        FootprintCaster(t, new Vector2(0f, 0.12f), broad ? new Vector2(0.6f, 0.3f) : new Vector2(0.5f, 0.25f), true);
+        ArtSprite(t, TreeKinds[kind], Vector2.zero, 1f, flip);
         var c = t.gameObject.AddComponent<CircleCollider2D>();
-        c.radius = 0.3f;
-        c.offset = new Vector2(0f, 0.15f);
+        c.radius = broad ? 0.28f : 0.24f;
+        c.offset = new Vector2(0f, 0.12f);
     }
 
     static void BuildFlowers(Transform world)
     {
         var root = new GameObject("Flowers").transform;
         root.SetParent(world, false);
-        // Small flower bushes beside the house doors (Y-sorted decor, no colliders).
+        // Small shrubs beside the house doors (Y-sorted decor, no colliders).
         var beds = new[]
         {
             new Vector2(-1.9f, 9.5f), new Vector2(1.9f, 9.5f), new Vector2(-15.0f, 3.5f), new Vector2(-18.4f, 3.5f),
             new Vector2(15.4f, 3.5f), new Vector2(18.6f, 3.5f), new Vector2(-14.2f, -6.6f), new Vector2(-10.0f, -6.6f),
         };
         for (int i = 0; i < beds.Length; i++)
-            ArtSprite(Prop(root, "Flower", beds[i]), "R_Bush_Flower", Vector2.zero, 0.5f, i % 2 == 1);
+            ArtSprite(Prop(root, "Flower", beds[i]), i % 2 == 0 ? "F_Shrub" : "F_Shrub_Bare", Vector2.zero, 1f, i % 2 == 1);
     }
 
     // ---------------- helpers ----------------

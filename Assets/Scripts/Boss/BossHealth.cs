@@ -39,4 +39,20 @@ public class BossHealth : MonoBehaviour, IStrikeTarget
         }
         if (IsDead) OnDied?.Invoke();
     }
+
+    /// <summary>Admin panel: sets HP to f x Max (ignores Invulnerable). Fires OnPhase2 once at or below the threshold and
+    /// OnDied at 0 (the normal victory path). Raising HP again does not undo phase 2. No-op when dead or the round is over.</summary>
+    public void AdminSetHealth01(float f)
+    {
+        if (IsDead) return;
+        if (GameManager.Instance != null && GameManager.Instance.State != GameState.Playing) return;
+        Current = Mathf.Clamp01(f) * max;
+        OnChanged?.Invoke(Current, max);
+        if (!IsPhase2 && Current > 0f && Current <= max * phase2Threshold)
+        {
+            IsPhase2 = true;
+            OnPhase2?.Invoke();
+        }
+        if (IsDead) OnDied?.Invoke();
+    }
 }

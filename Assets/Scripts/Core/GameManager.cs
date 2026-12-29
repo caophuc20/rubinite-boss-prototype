@@ -7,8 +7,10 @@ public enum GameState { Playing, Won, Lost }
 public enum SceneMode { BossArena, Village }
 
 /// <summary>
-/// BossArena mode: owns the win/lose state and the R-to-restart action.
-/// Village mode: no boss, state stays Playing, R does nothing and the player cannot take damage.
+/// BossArena mode: owns the win/lose state and the R-to-restart action (end screen only; during play R is the player's
+/// ultimate, and a press in the frame the state changed never restarts, so one press never does both).
+/// Village mode: no boss, state stays Playing, R never restarts and the player cannot take damage.
+/// R restart also resets the inventory to the starting set and ends the ultimate form.
 /// </summary>
 public class GameManager : MonoBehaviour
 {
@@ -22,6 +24,7 @@ public class GameManager : MonoBehaviour
     public event Action<GameState> OnStateChanged;
 
     InputAction restartAction;
+    int stateChangedFrame = -1;
 
     void Awake()
     {
@@ -56,7 +59,8 @@ public class GameManager : MonoBehaviour
 
     void Update()
     {
-        if (mode == SceneMode.BossArena && State != GameState.Playing && !InputGate.IsBlocked && restartAction.WasPressedThisFrame())
+        if (mode == SceneMode.BossArena && State != GameState.Playing && Time.frameCount > stateChangedFrame
+            && !InputGate.IsBlocked && restartAction.WasPressedThisFrame())
             Restart();
     }
 
@@ -67,11 +71,14 @@ public class GameManager : MonoBehaviour
     {
         if (State != GameState.Playing) return;
         State = s;
+        stateChangedFrame = Time.frameCount;
         OnStateChanged?.Invoke(s);
     }
 
     public void Restart()
     {
+        if (playerHealth != null && playerHealth.TryGetComponent(out PlayerUltimate ultimate)) ultimate.Cancel();
+        Inventory.ResetToStartingSet();
         if (TimeController.Instance != null) TimeController.Instance.ResetTime();
         Time.timeScale = 1f;
         Time.fixedDeltaTime = 0.02f;

@@ -100,6 +100,10 @@ public class BossController : MonoBehaviour
     Coroutine brain;
     readonly List<Attack> history = new List<Attack>();
     ChargeThreat chargeThreat;
+    Paralyzable paralysis;
+    Func<bool> stunnedFn;
+    float animSpeed = 1f;
+    RigidbodyConstraints2D constraints0;
     Material flashMat;
     bool hasFlash;
     int currentAnim, oneShotFrame;
@@ -110,6 +114,7 @@ public class BossController : MonoBehaviour
         public BossController boss;
         public bool Contains(Vector2 p)
         {
+            if (boss.Stunned) return false; // a paralysed charge does not connect
             Vector2 to = p - boss.rb.position;
             float along = Vector2.Dot(to, boss.chargeDir);
             float perp = Mathf.Abs(boss.chargeDir.x * to.y - boss.chargeDir.y * to.x);
@@ -136,6 +141,10 @@ public class BossController : MonoBehaviour
             baseColor = bodyRenderer.color;
         }
         chargeThreat = new ChargeThreat { boss = this };
+        constraints0 = rb.constraints;
+        stunnedFn = () => Stunned;
+        paralysis = GetComponent<Paralyzable>();
+        if (paralysis != null) paralysis.canParalyze = CanBeParalyzed;
     }
 
     void OnEnable()
@@ -146,6 +155,7 @@ public class BossController : MonoBehaviour
             health.OnDied += HandleDied;
             health.OnDamaged += HandleDamaged;
         }
+        if (paralysis != null) { paralysis.OnParalyzed += HandleParalyzed; paralysis.OnRecovered += HandleRecovered; }
     }
 
     void Start()
@@ -162,8 +172,30 @@ public class BossController : MonoBehaviour
             health.OnDied -= HandleDied;
             health.OnDamaged -= HandleDamaged;
         }
+        if (paralysis != null) { paralysis.OnParalyzed -= HandleParalyzed; paralysis.OnRecovered -= HandleRecovered; }
         if (GameManager.Instance != null) GameManager.Instance.OnStateChanged -= HandleGameState;
         StopCharge();
+    }
+
+    // ---------- electrified paralysis (Paralyzable, applied by the player's ultimate form) ----------
+
+    /// <summary>Paralysed: the brain's timers, the charge, turning, attacks, telegraphs and the animator all hold.</summary>
+    public bool Stunned => paralysis != null && paralysis.IsParalyzed;
+
+    bool CanBeParalyzed() => State != BossState.PhaseTransition && State != BossState.Dead
+        && (GameManager.Instance == null || GameManager.Instance.State == GameState.Playing);
+
+    void HandleParalyzed()
+    {
+        rb.linearVelocity = Vector2.zero;
+        rb.constraints = RigidbodyConstraints2D.FreezeAll;
+        if (animator != null) animator.speed = 0f;
+    }
+
+    void HandleRecovered()
+    {
+        rb.constraints = constraints0;
+        if (animator != null) animator.speed = animSpeed;
     }
 
     // ---------- event handlers ----------
@@ -174,7 +206,7 @@ public class BossController : MonoBehaviour
     {
         flashUntil = Time.time + (amount >= 5f ? 0.12f : 0.06f);
         // Big hits (weak-point shatter) flinch only outside attacks, so attack animations stay in sync with their hits.
-        if (amount >= 5f && (State == BossState.Intro || State == BossState.Idle || State == BossState.Recover))
+        if (amount >= 5f && !Stunned && (State == BossState.Intro || State == BossState.Idle || State == BossState.Recover))
             PlayOnce(HTakeHit, true);
     }
 
@@ -198,6 +230,7 @@ public class BossController : MonoBehaviour
         if (brain != null) StopCoroutine(brain);
         brain = null;
         StopCharge();
+        if (paralysis != null) paralysis.Clear();
         desiredVelocity = Vector2.zero;
         rb.linearVelocity = Vector2.zero;
         AttackTelegraph.ClearAll();
@@ -219,16 +252,18 @@ public class BossController : MonoBehaviour
     {
         State = BossState.Intro;
         PlayLoop(HIdle);
-        yield return new WaitForSeconds(introTime);
+        yield return Wait(introTime);
 
         while (true)
         {
             if (pendingPhase2) yield return PhaseTransition();
 
             State = BossState.Idle;
+            while (Frozen || Stunned) { HoldFrozen(); yield return null; }
             float t = 0f;
             while (t < S.idleTime && !pendingPhase2)
             {
+                if (Frozen || Stunned) { HoldFrozen(); yield return null; continue; }
                 Vector2 to = PlayerPos - rb.position;
                 Face(to);
                 desiredVelocity = to.magnitude > approachDistance ? to.normalized * S.moveSpeed : Vector2.zero;
@@ -246,9 +281,9 @@ public class BossController : MonoBehaviour
                 case Attack.Slam: yield return Slam(); break;
                 case Attack.Combo:
                     yield return Charge();
-                    yield return new WaitForSeconds(comboGap);
+                    yield return Wait(comboGap);
                     yield return Charge();
-                    yield return new WaitForSeconds(comboGap);
+                    yield return Wait(comboGap);
                     yield return Slam();
                     break;
             }
@@ -256,7 +291,7 @@ public class BossController : MonoBehaviour
             if (pendingPhase2) continue; // transition right after the current attack
             State = BossState.Recover;
             desiredVelocity = Vector2.zero;
-            yield return new WaitForSeconds(S.recoverTime);
+            yield return Wait(S.recoverTime);
         }
     }
 
@@ -303,7 +338,7 @@ public class BossController : MonoBehaviour
 
         float angle = Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg - 90f;
         AttackTelegraph.SpawnBox(rb.position + dir * (s.chargeLength * 0.5f), new Vector2(s.chargeWidth, s.chargeLength),
-            angle, s.chargeTelegraph, false);
+            angle, s.chargeTelegraph, false).Paused = stunnedFn;
         yield return Windup(s.chargeTelegraph);
 
         State = BossState.Execute;
@@ -316,9 +351,9 @@ public class BossController : MonoBehaviour
         Vector2 start = rb.position;
         float maxTime = s.chargeLength / s.chargeSpeed + 0.3f;
         float elapsed = 0f;
-        while (charging && !hitWall && Vector2.Distance(start, rb.position) < s.chargeLength && elapsed < maxTime)
+        while (Stunned || (charging && !hitWall && Vector2.Distance(start, rb.position) < s.chargeLength && elapsed < maxTime))
         {
-            elapsed += Time.deltaTime;
+            if (!Stunned) elapsed += Time.deltaTime; // paralysed: the dash halts (FixedUpdate) and resumes afterwards
             yield return null;
         }
         StopCharge();
@@ -337,7 +372,7 @@ public class BossController : MonoBehaviour
         Face(aim);
         PlayLoop(HIdle);
         float baseAngle = Mathf.Atan2(aim.y, aim.x);
-        AttackTelegraph.SpawnCircle(rb.position, 1.8f, s.burstTelegraph, true, false);
+        AttackTelegraph.SpawnCircle(rb.position, 1.8f, s.burstTelegraph, true, false).Paused = stunnedFn;
         // Start Attack1 so its release frame lands when the projectiles spawn. Total telegraph time is unchanged.
         float lead = Mathf.Min(s.burstTelegraph, burstReleaseFrame / attackClipFps);
         yield return Windup(s.burstTelegraph - lead);
@@ -356,9 +391,9 @@ public class BossController : MonoBehaviour
                 BossProjectile.Spawn(rb.position + d * 1.2f, d, s.burstSpeed);
             }
             if (CameraShake.Instance != null) CameraShake.Instance.Shake(0.1f, 0.12f);
-            if (w < s.burstWaves - 1) yield return new WaitForSeconds(s.burstWaveGap);
+            if (w < s.burstWaves - 1) yield return Wait(s.burstWaveGap);
         }
-        yield return new WaitForSeconds(0.2f);
+        yield return Wait(0.2f);
     }
 
     IEnumerator Slam()
@@ -370,12 +405,13 @@ public class BossController : MonoBehaviour
         Vector2 center = rb.position;
         float radius = s.slamRadius;
         var tele = AttackTelegraph.SpawnCircle(center, radius, s.slamTelegraph);
+        tele.Paused = stunnedFn;
         tele.OnHit += () =>
         {
             if (player != null && Vector2.Distance(player.position, center) <= radius)
             {
                 var ph = player.GetComponent<PlayerHealth>();
-                if (ph != null) ph.TryDamage(1);
+                if (ph != null) ph.TryDamage(1, groundOnly: true);
             }
             if (CameraShake.Instance != null) CameraShake.Instance.Shake(0.3f, 0.3f);
             var lib = SpriteLibrary.Instance;
@@ -390,8 +426,9 @@ public class BossController : MonoBehaviour
         PlayOnce(swung ? HAttack2 : HJump, swung);
         float t = 0f;
         Vector3 bodyBase = body != null ? body.localPosition : Vector3.zero;
-        while (t < s.slamTelegraph && State != BossState.Dead)
+        while ((t < s.slamTelegraph || Stunned) && State != BossState.Dead)
         {
+            if (Stunned) { yield return null; continue; } // the hop holds mid-air with the telegraph
             t += Time.deltaTime;
             if (!swung && t >= s.slamTelegraph - lead) { swung = true; PlayOnce(HAttack2, true); }
             float k = t / s.slamTelegraph;
@@ -400,14 +437,15 @@ public class BossController : MonoBehaviour
         }
         if (body != null) body.localPosition = bodyBase;
         State = BossState.Execute;
-        yield return new WaitForSeconds(0.15f);
+        yield return Wait(0.15f);
     }
 
     IEnumerator Windup(float seconds)
     {
         float t = 0f;
-        while (t < seconds)
+        while (t < seconds || Stunned)
         {
+            if (Stunned) { yield return null; continue; } // paralysed: no progress, no jitter
             t += Time.deltaTime;
             if (body != null)
             {
@@ -423,6 +461,7 @@ public class BossController : MonoBehaviour
     {
         pendingPhase2 = false;
         State = BossState.PhaseTransition;
+        if (paralysis != null) paralysis.End(); // ends like a natural recovery (EMP fade-out, immunity); refused until the transition is over
         desiredVelocity = Vector2.zero;
         if (health != null) health.Invulnerable = true;
         if (weakPoints != null) weakPoints.HideAll();
@@ -476,6 +515,28 @@ public class BossController : MonoBehaviour
 
     // ---------- helpers ----------
 
+    /// <summary>Admin panel freeze: the brain holds in Idle (no moving, no new attacks) once the current attack is over.</summary>
+    public bool Frozen => AdminCheats.FreezeBoss;
+
+    void HoldFrozen()
+    {
+        desiredVelocity = Vector2.zero;
+        if (!Stunned) Locomotion(false); // paralysed: the animator holds its frame
+    }
+
+    /// <summary>WaitForSeconds that does not count paralysed frames, and never returns while paralysed.</summary>
+    IEnumerator Wait(float seconds)
+    {
+        float t = 0f;
+        while (true)
+        {
+            if (Stunned) { yield return null; continue; }
+            if (t >= seconds) yield break;
+            t += Time.deltaTime;
+            yield return null;
+        }
+    }
+
     Vector2 PlayerPos => player != null ? (Vector2)player.position : rb.position + Vector2.down;
 
     void Face(Vector2 dir)
@@ -499,7 +560,7 @@ public class BossController : MonoBehaviour
     void PlayLoop(int hash, float speed = 1f)
     {
         if (animator == null) return;
-        animator.speed = speed;
+        SetAnimSpeed(speed);
         if (!oneShot && currentAnim == hash) return;
         animator.Play(hash, 0, 0f);
         currentAnim = hash;
@@ -510,12 +571,19 @@ public class BossController : MonoBehaviour
     void PlayOnce(int hash, bool backToIdle)
     {
         if (animator == null) return;
-        animator.speed = 1f;
+        SetAnimSpeed(1f);
         animator.Play(hash, 0, 0f);
         currentAnim = hash;
         oneShot = true;
         returnToIdle = backToIdle;
         oneShotFrame = Time.frameCount;
+    }
+
+    // The speed the animator returns to after a paralysis (held at 0 meanwhile).
+    void SetAnimSpeed(float speed)
+    {
+        animSpeed = speed;
+        animator.speed = Stunned ? 0f : speed;
     }
 
     bool OneShotFinished()
@@ -544,13 +612,13 @@ public class BossController : MonoBehaviour
             SetFlash(Time.time < flashUntil);
             if (hasFlash) bodyRenderer.color = baseColor;
         }
-        if (returnToIdle && State != BossState.Dead && State != BossState.Telegraph && OneShotFinished())
+        if (returnToIdle && !Stunned && State != BossState.Dead && State != BossState.Telegraph && OneShotFinished())
             PlayLoop(HIdle);
     }
 
     void FixedUpdate()
     {
-        if (State == BossState.Dead) { rb.linearVelocity = Vector2.zero; return; }
+        if (State == BossState.Dead || Stunned) { rb.linearVelocity = Vector2.zero; return; } // paralysed: no move, no contact hit
         if (charging)
         {
             rb.linearVelocity = chargeDir * chargeSpeedNow;
@@ -565,16 +633,16 @@ public class BossController : MonoBehaviour
             }
             return;
         }
-        rb.linearVelocity = desiredVelocity;
+        rb.linearVelocity = Frozen ? Vector2.zero : desiredVelocity;
     }
 
     void OnCollisionEnter2D(Collision2D c)
     {
-        if (charging && c.rigidbody == null) hitWall = true; // static wall
+        if (charging && !Stunned && c.rigidbody == null) hitWall = true; // static wall
     }
 
     void OnCollisionStay2D(Collision2D c)
     {
-        if (charging && c.rigidbody == null) hitWall = true;
+        if (charging && !Stunned && c.rigidbody == null) hitWall = true;
     }
 }

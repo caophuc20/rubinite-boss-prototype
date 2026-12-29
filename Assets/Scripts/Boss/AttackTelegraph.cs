@@ -22,6 +22,10 @@ public class AttackTelegraph : MonoBehaviour, IThreat
 
     public event Action OnHit;
     public float TimeToHit => hitAt - Time.time;
+    /// <summary>While this returns true the telegraph is frozen (its fill and hit time hold) and is not a threat.
+    /// Set by BossController to its paralysis.</summary>
+    public Func<bool> Paused;
+    bool IsPaused => Paused != null && Paused();
 
     public static AttackTelegraph SpawnCircle(Vector2 c, float r, float delay, bool ringOnly = false, bool isThreat = true)
     {
@@ -69,6 +73,7 @@ public class AttackTelegraph : MonoBehaviour, IThreat
 
     public bool Contains(Vector2 p)
     {
+        if (IsPaused) return false;
         Vector2 local = Quaternion.Inverse(transform.rotation) * (p - (Vector2)transform.position);
         if (kind == Kind.Circle) return local.sqrMagnitude <= radius * radius;
         return Mathf.Abs(local.x) <= size.x * 0.5f && Mathf.Abs(local.y) <= size.y * 0.5f;
@@ -94,6 +99,13 @@ public class AttackTelegraph : MonoBehaviour, IThreat
 
     void Update()
     {
+        if (IsPaused)
+        {
+            // Shift both ends so the fill progress and TimeToHit hold where they were.
+            spawnedAt += Time.deltaTime;
+            hitAt += Time.deltaTime;
+            return;
+        }
         Refresh();
         if (Time.time >= hitAt)
         {

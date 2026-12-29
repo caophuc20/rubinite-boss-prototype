@@ -1,0 +1,283 @@
+{
+  "loop": true,
+  "schema": "pvfx.unity-sprites/1",
+  "sprites": [
+    {
+      "duration": {
+        "denominator": 1,
+        "numerator_ms": 65
+      },
+      "name": "overcharge-aura_0000",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.46875
+      },
+      "rect": {
+        "height": 64,
+        "width": 64,
+        "x": 0,
+        "y": 64
+      }
+    },
+    {
+      "duration": {
+        "denominator": 1,
+        "numerator_ms": 65
+      },
+      "name": "overcharge-aura_0001",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.46875
+      },
+      "rect": {
+        "height": 64,
+        "width": 64,
+        "x": 64,
+        "y": 64
+      }
+    },
+    {
+      "duration": {
+        "denominator": 1,
+        "numerator_ms": 65
+      },
+      "name": "overcharge-aura_0002",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.46875
+      },
+      "rect": {
+        "height": 64,
+        "width": 64,
+        "x": 128,
+        "y": 64
+      }
+    },
+    {
+      "duration": {
+        "denominator": 1,
+        "numerator_ms": 65
+      },
+      "name": "overcharge-aura_0003",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.46875
+      },
+      "rect": {
+        "height": 64,
+        "width": 64,
+        "x": 192,
+        "y": 64
+      }
+    },
+    {
+      "duration": {
+        "denominator": 1,
+        "numerator_ms": 65
+      },
+      "name": "overcharge-aura_0004",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.46875
+      },
+      "rect": {
+        "height": 64,
+        "width": 64,
+        "x": 256,
+        "y": 64
+      }
+    },
+    {
+      "duration": {
+        "denominator": 1,
+        "numerator_ms": 65
+      },
+      "name": "overcharge-aura_0005",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.46875
+      },
+      "rect": {
+        "height": 64,
+        "width": 64,
+        "x": 320,
+        "y": 64
+      }
+    },
+    {
+      "duration": {
+        "denominator": 1,
+        "numerator_ms": 65
+      },
+      "name": "overcharge-aura_0006",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.46875
+      },
+      "rect": {
+        "height": 64,
+        "width": 64,
+        "x": 384,
+        "y": 64
+      }
+    },
+    {
+      "duration": {
+        "denominator": 1,
+        "numerator_ms": 65
+      },
+      "name": "overcharge-aura_0007",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.46875
+      },
+      "rect": {
+        "height": 64,
+        "width": 64,
+        "x": 448,
+        "y": 64
+      }
+    },
+    {
+      "duration": {
+        "denominator": 1,
+        "numerator_ms": 65
+      },
+      "name": "overcharge-aura_0008",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.46875
+      },
+      "rect": {
+        "height": 64,
+        "width": 64,
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "duration": {
+        "denominator": 1,
+        "numerator_ms": 65
+      },
+      "name": "overcharge-aura_0009",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.46875
+      },
+      "rect": {
+        "height": 64,
+        "width": 64,
+        "x": 64,
+        "y": 0
+      }
+    },
+    {
+      "duration": {
+        "denominator": 1,
+        "numerator_ms": 65
+      },
+      "name": "overcharge-aura_0010",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.46875
+      },
+      "rect": {
+        "height": 64,
+        "width": 64,
+        "x": 128,
+        "y": 0
+      }
+    },
+    {
+      "duration": {
+        "denominator": 1,
+        "numerator_ms": 65
+      },
+      "name": "overcharge-aura_0011",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.46875
+      },
+      "rect": {
+        "height": 64,
+        "width": 64,
+        "x": 192,
+        "y": 0
+      }
+    },
+    {
+      "duration": {
+        "denominator": 1,
+        "numerator_ms": 65
+      },
+      "name": "overcharge-aura_0012",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.46875
+      },
+      "rect": {
+        "height": 64,
+        "width": 64,
+        "x": 256,
+        "y": 0
+      }
+    },
+    {
+      "duration": {
+        "denominator": 1,
+        "numerator_ms": 65
+      },
+      "name": "overcharge-aura_0013",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.46875
+      },
+      "rect": {
+        "height": 64,
+        "width": 64,
+        "x": 320,
+        "y": 0
+      }
+    },
+    {
+      "duration": {
+        "denominator": 1,
+        "numerator_ms": 65
+      },
+      "name": "overcharge-aura_0014",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.46875
+      },
+      "rect": {
+        "height": 64,
+        "width": 64,
+        "x": 384,
+        "y": 0
+      }
+    },
+    {
+      "duration": {
+        "denominator": 1,
+        "numerator_ms": 65
+      },
+      "name": "overcharge-aura_0015",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.46875
+      },
+      "rect": {
+        "height": 64,
+        "width": 64,
+        "x": 448,
+        "y": 0
+      }
+    }
+  ],
+  "texture": "sprite-sheet.png",
+  "texture_size": [
+    512,
+    128
+  ]
+}
